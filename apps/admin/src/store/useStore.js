@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   getSupabase,
+  getSafeErrorMessage,
   DEFAULT_BUSINESS_CONFIG,
   DEFAULT_PRICES,
   DEFAULT_SEASON_CONFIG,
@@ -12,6 +13,53 @@ import {
 } from '@cabanas/shared';
 
 export { getSupabase };
+
+const ADMIN_STORAGE_KEY = 'cabin-admin-storage';
+
+/**
+ * Normalizes empty optional foreign-key fields to null so strict FK constraints
+ * in PostgreSQL do not reject empty strings from controlled form inputs.
+ *
+ * @param {object} payload - Reservation or car reservation payload.
+ * @returns {object} Sanitized payload with nullable optional references.
+ */
+const normalizeOptionalReferences = (payload) => {
+  if (!payload || typeof payload !== 'object') return payload;
+  const next = { ...payload };
+  if ('referrerId' in next && (!next.referrerId || String(next.referrerId).trim() === '')) {
+    next.referrerId = null;
+  }
+  if (
+    'linkedCabinReservationId' in next &&
+    (!next.linkedCabinReservationId || String(next.linkedCabinReservationId).trim() === '')
+  ) {
+    next.linkedCabinReservationId = null;
+  }
+  return next;
+};
+
+/**
+ * Verifies whether the authenticated Supabase session belongs to an authorized admin.
+ * Falls back gracefully with a warning if the is_admin RPC has not been applied yet.
+ *
+ * @param {import('@supabase/supabase-js').SupabaseClient} supabaseClient - Active client.
+ * @returns {Promise<{allowed: boolean, reason?: string}>} Authorization check result.
+ */
+const verifyAdminAuthorization = async (supabaseClient) => {
+  const { data, error } = await supabaseClient.rpc('is_admin');
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) {
+      console.warn('[Auth] Función RPC is_admin no encontrada. Ejecuta supabase/schema.sql para activar RBAC.');
+      return { allowed: true };
+    }
+    return { allowed: false, reason: 'No se pudieron verificar los permisos de administrador.' };
+  }
+  if (data !== true) {
+    return { allowed: false, reason: 'Tu cuenta no cuenta con permisos de administrador.' };
+  }
+  return { allowed: true };
+};
 
 const syncAppSettingsToSupabase = (state) => {
   const sb = getSupabase(state.syncConfig);
@@ -154,7 +202,7 @@ export const useStore = create(
             get().addToOfflineQueue(actionType, table, payload, originalId);
           } else {
             console.error(error);
-            alert(`Error base de datos (${table}): ${error.message}`);
+            alert(getSafeErrorMessage(error, 'No se pudo guardar el cambio en la base de datos.'));
           }
         }
       },
@@ -164,8 +212,6 @@ export const useStore = create(
 
         const sb = getSupabase(get().syncConfig);
         if (!sb) return;
-
-        console.log(`Procesando ${queue.length} operaciones offline...`);
 
         let newQueue = [...queue];
 
@@ -245,7 +291,10 @@ export const useStore = create(
 
       reservations: [],
       addReservation: (reservation) => {
-        const newRes = { ...reservation, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
+        const newRes = normalizeOptionalReferences({
+          ...reservation,
+          id: Date.now().toString() + Math.random().toString(36).slice(2, 7)
+        });
         set((state) => ({ reservations: [...state.reservations, newRes] }));
 
         const sb = getSupabase(get().syncConfig);
@@ -259,17 +308,18 @@ export const useStore = create(
         return newRes.id;
       },
       updateReservation: (id, updatedData) => {
+        const sanitizedUpdate = normalizeOptionalReferences(updatedData);
         set((state) => ({
-          reservations: state.reservations.map((res) => (res.id === id ? { ...res, ...updatedData } : res))
+          reservations: state.reservations.map((res) => (res.id === id ? { ...res, ...sanitizedUpdate } : res))
         }));
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
           sb.from('reservations')
-            .update(updatedData)
+            .update(sanitizedUpdate)
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'reservations', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'reservations', updatedData, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'reservations', sanitizedUpdate, id))
+            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'reservations', sanitizedUpdate, id));
         }
       },
       deleteReservation: (id) => {
@@ -327,7 +377,10 @@ export const useStore = create(
       // CAR RESERVATIONS
       carReservations: [],
       addCarReservation: (res) => {
-        const newRes = { ...res, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
+        const newRes = normalizeOptionalReferences({
+          ...res,
+          id: Date.now().toString() + Math.random().toString(36).slice(2, 7)
+        });
         set((state) => ({ carReservations: [...state.carReservations, newRes] }));
 
         const sb = getSupabase(get().syncConfig);
@@ -339,17 +392,18 @@ export const useStore = create(
         }
       },
       updateCarReservation: (id, updatedData) => {
+        const sanitizedUpdate = normalizeOptionalReferences(updatedData);
         set((state) => ({
-          carReservations: state.carReservations.map((r) => (r.id === id ? { ...r, ...updatedData } : r))
+          carReservations: state.carReservations.map((r) => (r.id === id ? { ...r, ...sanitizedUpdate } : r))
         }));
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
           sb.from('car_reservations')
-            .update(updatedData)
+            .update(sanitizedUpdate)
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'car_reservations', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'car_reservations', updatedData, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'car_reservations', sanitizedUpdate, id))
+            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'car_reservations', sanitizedUpdate, id));
         }
       },
       deleteCarReservation: (id) => {
@@ -508,15 +562,17 @@ export const useStore = create(
       login: async (email, password) => {
         const sb = getSupabase(get().syncConfig);
 
-        // Modo demo local si Supabase no está configurado
+        // Modo demo local estrictamente restringido a desarrollo con bandera explícita
         if (!sb) {
-          if (email && password) {
+          const allowLocalDemo =
+            import.meta.env.DEV && import.meta.env.VITE_ALLOW_LOCAL_DEMO === 'true';
+          if (allowLocalDemo && email && password) {
             const mockUser = { id: 'admin-local-1', email: email.toLowerCase(), role: 'admin', isLocal: true };
             const mockSession = { access_token: 'local-admin-session', user: mockUser };
             set({ user: mockUser, session: mockSession, authError: null });
             return true;
           }
-          set({ authError: 'Ingrese usuario y contraseña válidos' });
+          set({ authError: 'El servicio de autenticación no está configurado.' });
           return false;
         }
 
@@ -524,19 +580,23 @@ export const useStore = create(
           const { data, error } = await sb.auth.signInWithPassword({ email, password });
           if (error) {
             set({
-              authError:
-                error.message === 'Invalid login credentials'
-                  ? 'Credenciales inválidas. Verifica el usuario creado en Supabase Authentication.'
-                  : error.message || 'Error de autenticación'
+              authError: getSafeErrorMessage(error, 'Credenciales inválidas. Intenta nuevamente.')
             });
             return false;
           }
+
+          const authz = await verifyAdminAuthorization(sb);
+          if (!authz.allowed) {
+            await sb.auth.signOut();
+            set({ user: null, session: null, authError: authz.reason });
+            return false;
+          }
+
           set({ user: data.user, session: data.session, authError: null });
-          // Cargar datos inmediatamente con la sesión autenticada (requerido para RLS)
           get().fetchFromSupabase();
           return true;
         } catch (err) {
-          set({ authError: err.message });
+          set({ authError: getSafeErrorMessage(err, 'No se pudo iniciar sesión.') });
           return false;
         }
       },
@@ -550,13 +610,28 @@ export const useStore = create(
             console.warn('SignOut error:', e);
           }
         }
-        set({ user: null, session: null, authError: null });
+        set({
+          user: null,
+          session: null,
+          authError: null,
+          reservations: [],
+          carReservations: [],
+          tourReservations: [],
+          referrers: [],
+          adminNotifications: [],
+          offlineQueue: []
+        });
+        try {
+          localStorage.removeItem(ADMIN_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors in restricted environments
+        }
       },
 
       checkSession: async () => {
         const sb = getSupabase(get().syncConfig);
         if (!sb) {
-          set({ isAuthChecking: false });
+          set({ session: null, user: null, isAuthChecking: false });
           return;
         }
 
@@ -566,22 +641,42 @@ export const useStore = create(
           } = await sb.auth.getSession();
 
           if (session) {
-            set({ session, user: session.user || null, isAuthChecking: false });
+            const authz = await verifyAdminAuthorization(sb);
+            if (!authz.allowed) {
+              await sb.auth.signOut();
+              set({ session: null, user: null, authError: authz.reason, isAuthChecking: false });
+            } else {
+              set({ session, user: session.user || null, isAuthChecking: false });
+            }
           } else {
             set({ session: null, user: null, isAuthChecking: false });
           }
 
-          sb.auth.onAuthStateChange((_event, nextSession) => {
+          sb.auth.onAuthStateChange(async (_event, nextSession) => {
             if (nextSession) {
+              const authz = await verifyAdminAuthorization(sb);
+              if (!authz.allowed) {
+                await sb.auth.signOut();
+                set({ session: null, user: null, authError: authz.reason });
+                return;
+              }
               set({ session: nextSession, user: nextSession.user || null });
               get().fetchFromSupabase();
             } else {
-              set({ session: null, user: null });
+              set({
+                session: null,
+                user: null,
+                reservations: [],
+                carReservations: [],
+                tourReservations: [],
+                referrers: [],
+                adminNotifications: []
+              });
             }
           });
         } catch (err) {
           console.warn('CheckSession error:', err);
-          set({ isAuthChecking: false });
+          set({ session: null, user: null, isAuthChecking: false });
         }
       },
 
@@ -589,8 +684,6 @@ export const useStore = create(
       fetchFromSupabase: async () => {
         const sb = getSupabase(get().syncConfig);
         if (!sb) return;
-
-        console.log('Iniciando sincronización Admin con Supabase...');
 
         // 0. Configuración global (app_settings)
         const { data: settingsData, error: settingsError } = await sb
@@ -662,8 +755,6 @@ export const useStore = create(
       initRealtimeSubscription: () => {
         const sb = getSupabase(get().syncConfig);
         if (!sb) return null;
-
-        console.log('Iniciando suscripciones Admin en tiempo real...');
 
         const handleRealtimeEvent = (table, stateKey) => (payload) => {
           if (payload.eventType === 'INSERT') {
@@ -741,11 +832,7 @@ export const useStore = create(
               }));
             }
           })
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              console.log('✅ Panel Admin conectado a Supabase Realtime');
-            }
-          });
+          .subscribe();
 
         return () => {
           sb.removeChannel(channel);
@@ -753,7 +840,15 @@ export const useStore = create(
       }
     }),
     {
-      name: 'cabin-admin-storage'
+      name: ADMIN_STORAGE_KEY,
+      // Persistir solo preferencias no sensibles y cola offline; nunca PII, sesiones ni claves API.
+      partialize: (state) => ({
+        businessConfig: state.businessConfig,
+        prices: state.prices,
+        seasonConfig: state.seasonConfig,
+        discountConfig: state.discountConfig,
+        offlineQueue: state.offlineQueue
+      })
     }
   )
 );

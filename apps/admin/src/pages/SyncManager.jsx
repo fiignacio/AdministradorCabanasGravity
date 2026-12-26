@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Database, Calendar, Key, Link as LinkIcon, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
-import { useStore } from '../store/useStore';
-import { createClient } from '@supabase/supabase-js';
+import { useStore, getSupabase } from '../store/useStore';
+import { getSafeErrorMessage } from '@cabanas/shared';
 import './SyncManager.css';
 
 export default function SyncManager() {
@@ -33,14 +33,14 @@ export default function SyncManager() {
       
       try {
         setSupabaseStatus('checking');
-        const supabase = createClient(targetUrl, targetKey);
+        const supabase = getSupabase({ supabaseUrl: targetUrl, supabaseKey: targetKey });
+        if (!supabase) {
+          setSupabaseStatus('disconnected');
+          return;
+        }
+
+        const { error } = await supabase.from('reservations').select('id').limit(1);
         
-        // Intentar hacer una consulta simple para verificar la conexión
-        // Asumimos que la tabla de reservas podría no existir aún, pero el cliente debería poder inicializarse y hacer ping.
-        // Un ping simple es consultar una tabla que siempre existe internamente o atrapar el error de "tabla no existe" que confirma que la BD está conectada.
-        const { data, error } = await supabase.from('reservations').select('id').limit(1);
-        
-        // Si el error es "tabla no existe" (PGRST205 o 42P01), significa que estamos conectados pero falta crear la tabla.
         if (error && error.code !== '42P01' && error.code !== 'PGRST205') { 
           throw error;
         }
@@ -50,12 +50,14 @@ export default function SyncManager() {
       } catch (err) {
         console.error('Supabase connection error:', err);
         setSupabaseStatus('error');
-        setSupabaseMessage(err.message || 'Error al conectar. Verifica tus credenciales.');
+        setSupabaseMessage(
+          getSafeErrorMessage(err, 'No se pudo conectar con Supabase. Verifica tus credenciales.')
+        );
       }
     };
     
     testConnection();
-  }, [syncConfig.supabaseUrl, syncConfig.supabaseKey]);
+  }, [envUrl, envKey, syncConfig.supabaseUrl, syncConfig.supabaseKey]);
 
   const handleSaveSupabase = (e) => {
     e.preventDefault();

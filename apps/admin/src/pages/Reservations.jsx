@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Edit2, Trash2, Upload, Archive, ArchiveRestore, Search, FilterX, FileText, MessageCircle } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { parseSpreadsheetFile } from '../services/spreadsheetImportService';
 import { useStore } from '../store/useStore';
 import ReservationModal from '../components/ReservationModal';
 import WhatsAppModal from '../components/WhatsAppModal';
@@ -55,30 +55,20 @@ const Reservations = () => {
 
   const getCabinName = (cabinId) => cabins.find(c => c.id === cabinId)?.name || 'Desconocida';
 
-  // Lógica de importación
-  const handleImportExcel = (e) => {
-    const file = e.target.files[0];
+  // Lógica de importación segura (.xlsx / .csv)
+  const handleImportExcel = async (e) => {
+    const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const dataBuffer = new Uint8Array(evt.target.result);
-        // raw: true previene que XLSX corrompa las fechas de los CSV interpretándolas como formato gringo (MM/DD)
-        const wb = XLSX.read(dataBuffer, { type: 'array', raw: true });
-        const wsname = wb.SheetNames[0];
-        const ws = wb.Sheets[wsname];
-        // raw: true evita que XLSX intente formatear fechas y devuelva los números crudos o los strings originales
-        const data = XLSX.utils.sheet_to_json(ws, { raw: true });
-        
-        processExcelData(data);
-      } catch (err) {
-        console.error("Error al leer Excel", err);
-        alert("Error al procesar el archivo Excel.");
-      }
+    try {
+      const data = await parseSpreadsheetFile(file);
+      processExcelData(data);
+    } catch (err) {
+      console.error('Error al leer planilla:', err);
+      alert(err instanceof Error ? err.message : 'Error al procesar el archivo seleccionado.');
+    } finally {
       e.target.value = ''; // Reset input
-    };
-    reader.readAsArrayBuffer(file);
+    }
   };
 
   const getVal = (row, exactKey) => {
@@ -223,7 +213,7 @@ const Reservations = () => {
           </button>
           <input 
             type="file" 
-            accept=".xlsx, .xls, .csv" 
+            accept=".xlsx, .csv" 
             ref={fileInputRef} 
             onChange={handleImportExcel} 
             style={{ display: 'none' }} 
