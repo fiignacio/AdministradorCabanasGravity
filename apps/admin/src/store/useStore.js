@@ -169,14 +169,17 @@ export const useStore = create(
         }
       },
 
-      // OFFLINE QUEUE
+      // OFFLINE QUEUE & SYNC ERROR STATE
       offlineQueue: [],
+      failedOfflineQueue: [],
+      syncError: null,
+      clearSyncError: () => set({ syncError: null }),
       addToOfflineQueue: (actionType, table, payload, originalId) => {
         set((state) => ({
           offlineQueue: [
             ...state.offlineQueue,
             {
-              id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
+              id: Date.now().toString() + Math.random().toString(36).slice(2, 7),
               timestamp: Date.now(),
               actionType,
               table,
@@ -189,22 +192,30 @@ export const useStore = create(
       removeFromOfflineQueue: (id) => {
         set((state) => ({ offlineQueue: state.offlineQueue.filter((item) => item.id !== id) }));
       },
-      handleMutationResponse: (error, actionType, table, payload, originalId) => {
-        if (error) {
-          const msg = error.message || '';
-          if (
-            msg.includes('Failed to fetch') ||
-            msg.includes('Could not find the table') ||
-            error.code === '42P01' ||
-            error.code === 'PGRST205'
-          ) {
-            console.warn(`[Supabase Sync] Tabla '${table}' pendiente de creación en Supabase o sin conexión. Guardando localmente.`);
-            get().addToOfflineQueue(actionType, table, payload, originalId);
-          } else {
-            console.error(error);
-            alert(getSafeErrorMessage(error, 'No se pudo guardar el cambio en la base de datos.'));
-          }
+      handleMutationResponse: (error, actionType, table, payload, originalId, rollbackFn) => {
+        if (!error) {
+          set({ syncError: null });
+          return;
         }
+        const msg = error.message || '';
+        if (
+          msg.includes('Failed to fetch') ||
+          msg.includes('Could not find the table') ||
+          error.code === '42P01' ||
+          error.code === 'PGRST205'
+        ) {
+          console.warn(`[Supabase Sync] Tabla '${table}' pendiente de creación en Supabase o sin conexión. Guardando localmente.`);
+          get().addToOfflineQueue(actionType, table, payload, originalId);
+          return;
+        }
+
+        if (typeof rollbackFn === 'function') {
+          rollbackFn();
+        }
+        const safeMessage = getSafeErrorMessage(error, 'No se pudo guardar el cambio en la base de datos.');
+        console.error(error);
+        set({ syncError: safeMessage });
+        alert(safeMessage);
       },
       processOfflineQueue: async () => {
         const queue = get().offlineQueue;
@@ -214,6 +225,7 @@ export const useStore = create(
         if (!sb) return;
 
         let newQueue = [...queue];
+        const nextFailed = [...(get().failedOfflineQueue || [])];
 
         for (let i = 0; i < queue.length; i++) {
           const item = queue[i];
@@ -239,7 +251,9 @@ export const useStore = create(
               console.warn('[Supabase Sync] Sin conexión de red. Pausando cola offline.');
               break;
             } else {
-              console.error('[Supabase Sync] Error no recuperable en ítem de la cola (se descarta para evitar bloqueo):', item, error);
+              const reason = getSafeErrorMessage(error, 'Operación rechazada por la base de datos.');
+              console.error('[Supabase Sync] Operación offline fallida registrada para revisión:', item, error);
+              nextFailed.push({ ...item, failedAt: Date.now(), reason });
               newQueue = newQueue.filter((q) => q.id !== item.id);
             }
           } catch (err) {
@@ -248,90 +262,102 @@ export const useStore = create(
           }
         }
 
-        set({ offlineQueue: newQueue });
+        set({ offlineQueue: newQueue, failedOfflineQueue: nextFailed });
       },
 
       cabins: DEFAULT_CABINS,
       addCabin: (cabin) => {
-        const newCabin = { ...cabin, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
-        set((state) => ({ cabins: [...state.cabins, newCabin] }));
+        const previousCabins = get().cabins;
+        const newCabin = { ...cabin, id: Date.now().toString() + Math.random().toString(36).slice(2, 7) };
+        set({ cabins: [...previousCabins, newCabin] });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ cabins: previousCabins });
           sb.from('cabins')
             .insert([newCabin])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'cabins', newCabin))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'cabins', newCabin));
+            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'cabins', newCabin, null, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'cabins', newCabin, null, rollback));
         }
       },
       updateCabin: (id, updatedData) => {
-        set((state) => ({ cabins: state.cabins.map((c) => (c.id === id ? { ...c, ...updatedData } : c)) }));
+        const previousCabins = get().cabins;
+        set({ cabins: previousCabins.map((c) => (c.id === id ? { ...c, ...updatedData } : c)) });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ cabins: previousCabins });
           sb.from('cabins')
             .update(updatedData)
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'cabins', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'cabins', updatedData, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'cabins', updatedData, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'cabins', updatedData, id, rollback));
         }
       },
       deleteCabin: (id) => {
-        set((state) => ({ cabins: state.cabins.filter((c) => c.id !== id) }));
+        const previousCabins = get().cabins;
+        set({ cabins: previousCabins.filter((c) => c.id !== id) });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ cabins: previousCabins });
           sb.from('cabins')
             .delete()
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'cabins', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'cabins', null, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'cabins', null, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'cabins', null, id, rollback));
         }
       },
 
       reservations: [],
       addReservation: (reservation) => {
+        const previousReservations = get().reservations;
         const newRes = normalizeOptionalReferences({
           ...reservation,
           id: Date.now().toString() + Math.random().toString(36).slice(2, 7)
         });
-        set((state) => ({ reservations: [...state.reservations, newRes] }));
+        set({ reservations: [...previousReservations, newRes] });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ reservations: previousReservations });
           sb.from('reservations')
             .insert([newRes])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'reservations', newRes))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'reservations', newRes));
+            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'reservations', newRes, null, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'reservations', newRes, null, rollback));
         }
 
         return newRes.id;
       },
       updateReservation: (id, updatedData) => {
+        const previousReservations = get().reservations;
         const sanitizedUpdate = normalizeOptionalReferences(updatedData);
-        set((state) => ({
-          reservations: state.reservations.map((res) => (res.id === id ? { ...res, ...sanitizedUpdate } : res))
-        }));
+        set({
+          reservations: previousReservations.map((res) => (res.id === id ? { ...res, ...sanitizedUpdate } : res))
+        });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ reservations: previousReservations });
           sb.from('reservations')
             .update(sanitizedUpdate)
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'reservations', sanitizedUpdate, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'reservations', sanitizedUpdate, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'reservations', sanitizedUpdate, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'reservations', sanitizedUpdate, id, rollback));
         }
       },
       deleteReservation: (id) => {
-        set((state) => ({ reservations: state.reservations.filter((res) => res.id !== id) }));
+        const previousReservations = get().reservations;
+        set({ reservations: previousReservations.filter((res) => res.id !== id) });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ reservations: previousReservations });
           sb.from('reservations')
             .delete()
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'reservations', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'reservations', null, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'reservations', null, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'reservations', null, id, rollback));
         }
       },
 
@@ -685,70 +711,77 @@ export const useStore = create(
         const sb = getSupabase(get().syncConfig);
         if (!sb) return;
 
-        // 0. Configuración global (app_settings)
-        const { data: settingsData, error: settingsError } = await sb
-          .from('app_settings')
-          .select('*')
-          .eq('id', 'default')
-          .maybeSingle();
+        try {
+          // 0. Configuración global (app_settings)
+          const { data: settingsData, error: settingsError } = await sb
+            .from('app_settings')
+            .select('*')
+            .eq('id', 'default')
+            .maybeSingle();
 
-        if (settingsError && settingsError.code !== 'PGRST205' && settingsError.code !== '42P01') {
-          console.warn('Info app_settings:', settingsError.message);
-        } else if (settingsData) {
-          set((state) => ({
-            businessConfig: settingsData.business_config
-              ? { ...state.businessConfig, ...settingsData.business_config }
-              : state.businessConfig,
-            prices: settingsData.prices ? { ...state.prices, ...settingsData.prices } : state.prices,
-            seasonConfig: settingsData.season_config
-              ? { ...state.seasonConfig, ...settingsData.season_config }
-              : state.seasonConfig,
-            discountConfig: settingsData.discount_config
-              ? { ...state.discountConfig, ...settingsData.discount_config }
-              : state.discountConfig
-          }));
+          if (settingsError && settingsError.code !== 'PGRST205' && settingsError.code !== '42P01') {
+            console.warn('Info app_settings:', settingsError.message);
+          } else if (settingsData) {
+            set((state) => ({
+              businessConfig: settingsData.business_config
+                ? { ...state.businessConfig, ...settingsData.business_config }
+                : state.businessConfig,
+              prices: settingsData.prices ? { ...state.prices, ...settingsData.prices } : state.prices,
+              seasonConfig: settingsData.season_config
+                ? { ...state.seasonConfig, ...settingsData.season_config }
+                : state.seasonConfig,
+              discountConfig: settingsData.discount_config
+                ? { ...state.discountConfig, ...settingsData.discount_config }
+                : state.discountConfig
+            }));
+          }
+
+          const { data: cabinsData, error: cabinsError } = await sb.from('cabins').select('*');
+          if (cabinsError) console.error('Error al obtener cabañas:', cabinsError);
+          else if (cabinsData) set({ cabins: cabinsData });
+
+          const { data: resData, error: resError } = await sb.from('reservations').select('*');
+          if (resError) console.error('Error al obtener reservas:', resError);
+          else if (resData) set({ reservations: resData });
+
+          const { data: carsData, error: carsError } = await sb.from('cars').select('*');
+          if (carsError) console.error('Error cars:', carsError);
+          else if (carsData) set({ cars: carsData });
+
+          const { data: carResData, error: carResError } = await sb.from('car_reservations').select('*');
+          if (carResError) console.error('Error car reservations:', carResError);
+          else if (carResData) set({ carReservations: carResData });
+
+          const { data: toursData, error: toursError } = await sb.from('tours').select('*');
+          if (toursError && toursError.code !== 'PGRST205' && toursError.code !== '42P01') {
+            console.warn('Info tours:', toursError.message);
+          } else if (toursData) set({ tours: toursData });
+
+          const { data: tourResData, error: tourResError } = await sb.from('tour_reservations').select('*');
+          if (tourResError && tourResError.code !== 'PGRST205' && tourResError.code !== '42P01') {
+            console.warn('Info tour reservations:', tourResError.message);
+          } else if (tourResData) set({ tourReservations: tourResData });
+
+          const { data: refData, error: refError } = await sb.from('referrers').select('*');
+          if (refError && refError.code !== 'PGRST205' && refError.code !== '42P01') {
+            console.error('Error referrers:', refError);
+          } else if (refData) set({ referrers: refData });
+
+          // Notificaciones internas desde la web pública
+          const { data: notifData, error: notifError } = await sb
+            .from('admin_notifications')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(30);
+          if (notifError && notifError.code !== 'PGRST205' && notifError.code !== '42P01') {
+            console.warn('Info admin_notifications:', notifError.message);
+          } else if (notifData) set({ adminNotifications: notifData });
+
+          set({ syncError: null });
+        } catch (err) {
+          console.error('[Supabase Sync] Excepción al sincronizar datos:', err);
+          set({ syncError: getSafeErrorMessage(err, 'No se pudo sincronizar con Supabase.') });
         }
-
-        const { data: cabinsData, error: cabinsError } = await sb.from('cabins').select('*');
-        if (cabinsError) console.error('Error al obtener cabañas:', cabinsError);
-        else if (cabinsData) set({ cabins: cabinsData });
-
-        const { data: resData, error: resError } = await sb.from('reservations').select('*');
-        if (resError) console.error('Error al obtener reservas:', resError);
-        else if (resData) set({ reservations: resData });
-
-        const { data: carsData, error: carsError } = await sb.from('cars').select('*');
-        if (carsError) console.error('Error cars:', carsError);
-        else if (carsData) set({ cars: carsData });
-
-        const { data: carResData, error: carResError } = await sb.from('car_reservations').select('*');
-        if (carResError) console.error('Error car reservations:', carResError);
-        else if (carResData) set({ carReservations: carResData });
-
-        const { data: toursData, error: toursError } = await sb.from('tours').select('*');
-        if (toursError && toursError.code !== 'PGRST205' && toursError.code !== '42P01') {
-          console.warn('Info tours:', toursError.message);
-        } else if (toursData) set({ tours: toursData });
-
-        const { data: tourResData, error: tourResError } = await sb.from('tour_reservations').select('*');
-        if (tourResError && tourResError.code !== 'PGRST205' && tourResError.code !== '42P01') {
-          console.warn('Info tour reservations:', tourResError.message);
-        } else if (tourResData) set({ tourReservations: tourResData });
-
-        const { data: refData, error: refError } = await sb.from('referrers').select('*');
-        if (refError && refError.code !== 'PGRST205' && refError.code !== '42P01') {
-          console.error('Error referrers:', refError);
-        } else if (refData) set({ referrers: refData });
-
-        // Notificaciones internas desde la web pública
-        const { data: notifData, error: notifError } = await sb
-          .from('admin_notifications')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(30);
-        if (notifError && notifError.code !== 'PGRST205' && notifError.code !== '42P01') {
-          console.warn('Info admin_notifications:', notifError.message);
-        } else if (notifData) set({ adminNotifications: notifData });
       },
 
       // Realtime Sync

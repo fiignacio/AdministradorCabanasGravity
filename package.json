@@ -15,7 +15,14 @@
     "lint:web": "npm run lint --workspace=@cabanas/web",
     "lint:admin": "npm run lint --workspace=@cabanas/admin",
     "lint": "npm run lint:web && npm run lint:admin",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:e2e",
     "preview:web": "npm run preview --workspace=@cabanas/web",
     "preview:admin": "npm run preview --workspace=@cabanas/admin"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "vitest": "^5.1.2"
   }
 }
