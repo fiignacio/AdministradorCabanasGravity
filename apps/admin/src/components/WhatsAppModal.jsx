@@ -1,20 +1,30 @@
 import { useState, useMemo } from 'react';
 import { X, MessageCircle, RefreshCw } from 'lucide-react';
 import { generateWhatsAppLink, generateCabinMessage } from '../utils/whatsapp';
+import { parseVehicleNote } from '../utils/reservationNotes';
 import { useStore } from '../store/useStore';
 
 const WhatsAppModal = ({ isOpen, onClose, reservation, contextName }) => {
   const { businessConfig } = useStore();
   const [template, setTemplate] = useState('confirmation');
+  const [includeVehicle, setIncludeVehicle] = useState(true);
   const [customDraft, setCustomDraft] = useState({ key: '', text: null });
 
   const bName = businessConfig?.businessName || 'Cabañas Manuara';
-  const draftKey = `${reservation?.id || ''}:${template}:${contextName || ''}`;
+  const vehicleInfo = useMemo(
+    () => parseVehicleNote(reservation?.notes),
+    [reservation?.notes]
+  );
+  const hasVehicleCost = Boolean(vehicleInfo.hasVehicle && Number(vehicleInfo.totalCost) > 0);
+  const draftKey = `${reservation?.id || ''}:${template}:${contextName || ''}:${includeVehicle}`;
 
   const defaultMessage = useMemo(() => {
     if (!reservation) return '';
-    return generateCabinMessage(reservation, contextName, template, bName);
-  }, [reservation, contextName, template, bName]);
+    return generateCabinMessage(reservation, contextName, template, bName, {
+      includeVehicle: hasVehicleCost && includeVehicle,
+      vehicleInfo
+    });
+  }, [reservation, contextName, template, bName, hasVehicleCost, includeVehicle, vehicleInfo]);
 
   if (!isOpen || !reservation) return null;
 
@@ -71,6 +81,45 @@ const WhatsAppModal = ({ isOpen, onClose, reservation, contextName }) => {
             <option value="payment">💰 Cobro de Saldo Pendiente</option>
           </select>
         </div>
+
+        {hasVehicleCost && (template === 'confirmation' || template === 'payment') && (
+          <div
+            className="form-group"
+            style={{
+              background: 'rgba(59, 130, 246, 0.06)',
+              border: '1px solid rgba(59, 130, 246, 0.2)',
+              borderRadius: '10px',
+              padding: '0.75rem 0.9rem'
+            }}
+          >
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                cursor: 'pointer',
+                fontSize: '0.9rem',
+                fontWeight: 600
+              }}
+            >
+              <input
+                type="checkbox"
+                name="includeVehicleInWhatsApp"
+                checked={includeVehicle}
+                onChange={(e) => {
+                  setIncludeVehicle(e.target.checked);
+                  setCustomDraft({ key: '', text: null });
+                }}
+              />
+              <span>
+                🚗 Incluir valor del vehículo (${Number(vehicleInfo.totalCost).toLocaleString('es-CL')}) y total general en el mensaje
+              </span>
+            </label>
+            <small className="text-secondary" style={{ display: 'block', marginTop: '4px' }}>
+              Desmarca esta opción si el registro del vehículo es solo para control interno.
+            </small>
+          </div>
+        )}
 
         <div className="form-group" style={{ position: 'relative' }}>
           <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

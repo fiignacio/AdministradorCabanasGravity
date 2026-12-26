@@ -129,13 +129,19 @@ test.describe('Panel Administrador Cabañas Manuara (Aislado)', () => {
 
     await page.getByRole('button', { name: /Crear Reserva/i }).click();
     await page.locator('input[name="startDate"]').fill('2025-01-10');
-    await page.locator('input[name="endDate"]').fill('2025-01-12');
+    await page.locator('input[name="endDate"]').fill('2025-01-14');
     await expect(
       page.getByText(/📜 Modo Administrador: Registrando reserva histórica/i)
     ).toBeVisible();
     await page.locator('input[name="clientName"]').fill('Pasajero Con Vehículo');
     await page.locator('input[name="hasVehicle"]').check();
+    await page.locator('input[name="vehicleScope"][value="custom_range"]').check();
+    await page.locator('input[name="vehicleStartDate"]').fill('2025-01-11');
+    await page.locator('input[name="vehicleEndDate"]').fill('2025-01-13');
+    await page.locator('input[name="vehicleDailyRate"]').fill('45000');
+    await expect(page.locator('input[name="vehicleTotalCost"]')).toHaveValue('90000');
     await page.locator('input[name="vehicleDetail"]').fill('Suzuki Jimny 4x4');
+    await expect(page.getByText(/Total General a Pagar:/i)).toBeVisible();
     await page.locator('textarea[name="notes"]').fill('Llega en vuelo LA841');
     await page.getByRole('button', { name: 'Guardar' }).click();
 
@@ -144,8 +150,9 @@ test.describe('Panel Administrador Cabañas Manuara (Aislado)', () => {
         postCalls.some((payload) => {
           const record = Array.isArray(payload) ? payload[0] : payload;
           return (
-            record?.notes?.includes('🚗 Vehículo: Sí — Suzuki Jimny 4x4') &&
-            record?.notes?.includes('Llega en vuelo LA841')
+            record?.notes?.includes('🚗 Vehículo: Sí | 2025-01-11 al 2025-01-13 (2 días) | $90.000 — Suzuki Jimny 4x4') &&
+            record?.notes?.includes('Llega en vuelo LA841') &&
+            Number(record?.totalCost) === 140000
           );
         })
       )
