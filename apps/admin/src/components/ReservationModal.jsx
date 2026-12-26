@@ -99,24 +99,35 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
   const [vehicleEndDate, setVehicleEndDate] = useState(
     () => parseVehicleNote(reservationToEdit?.notes).endDate
   );
-  const [vehicleDailyRate, setVehicleDailyRate] = useState(() => {
-    const parsed = parseVehicleNote(reservationToEdit?.notes);
-    if (parsed.hasVehicle && parsed.totalCost !== null && parsed.days > 0) {
-      return Math.round(parsed.totalCost / parsed.days);
-    }
-    return defaultVehicleDailyRate;
-  });
+  const [vehicleDailyRate, setVehicleDailyRate] = useState(defaultVehicleDailyRate);
   const [manualVehicleCost, setManualVehicleCost] = useState(() => {
     const parsed = parseVehicleNote(reservationToEdit?.notes);
-    return parsed.hasVehicle && parsed.totalCost !== null ? parsed.totalCost : null;
+    if (!parsed.hasVehicle || parsed.totalCost === null) return null;
+    const initialDays =
+      parsed.scope === 'custom_range'
+        ? calculateVehicleDays(parsed.startDate, parsed.endDate)
+        : calculateVehicleDays(reservationToEdit?.startDate, reservationToEdit?.endDate);
+    const expectedAuto = calculateVehicleCost(initialDays, defaultVehicleDailyRate);
+    return parsed.totalCost !== expectedAuto ? parsed.totalCost : null;
   });
   const [vehicleDetail, setVehicleDetail] = useState(
     () => parseVehicleNote(reservationToEdit?.notes).vehicleDetail
   );
   const [error, setError] = useState('');
-  const [manualTotalCost, setManualTotalCost] = useState(() =>
-    reservationToEdit ? Number(reservationToEdit.totalCost || 0) : null
-  );
+  const [manualTotalCost, setManualTotalCost] = useState(() => {
+    if (!reservationToEdit || reservationToEdit.isBlock) return null;
+    const expectedCabin = calculateReservationCost(
+      reservationToEdit.startDate,
+      reservationToEdit.endDate,
+      Number(reservationToEdit.adults),
+      Number(reservationToEdit.childrenCount),
+      prices,
+      seasonConfig,
+      discountConfig
+    );
+    const savedTotal = Number(reservationToEdit.totalCost || 0);
+    return savedTotal !== expectedCabin ? savedTotal : null;
+  });
   const isSubmittingRef = useRef(false);
 
   const lastCalculatedCost = useMemo(() => {
@@ -165,6 +176,8 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
 
   const vehicleTotalCost =
     manualVehicleCost !== null ? manualVehicleCost : calculatedVehicleCost;
+
+  const grandTotalCost = totalCost + (hasVehicle ? vehicleTotalCost : 0);
 
   const buildVehicleNotePayload = () => ({
     hasVehicle,
@@ -692,13 +705,15 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
               </div>
 
               <div className="form-group" style={{ marginTop: '1.5rem', borderTop: '1px solid var(--glass-border)', paddingTop: '1rem' }}>
-                <label className="form-label" style={{ fontSize: '1.1rem' }}>Precio Total Negociado ($)</label>
+                <label className="form-label" style={{ fontSize: '1.1rem' }}>Precio Total Cabaña ($)</label>
                 <input
                   type="number"
+                  name="cabinTotalCost"
+                  min="0"
                   className="form-input"
                   style={{ fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--success)' }}
                   value={totalCost}
-                  onChange={(e) => setManualTotalCost(Number(e.target.value))}
+                  onChange={(e) => setManualTotalCost(Math.max(0, Number(e.target.value) || 0))}
                   required
                 />
 
@@ -738,15 +753,23 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
                     <label style={{ fontSize: '0.8rem', fontWeight: 'normal', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--accent-primary)' }}>
                       <input
                         type="checkbox"
+                        name="depositHalfToggle"
+                        checked={
+                          grandTotalCost > 0 &&
+                          Number(formData.depositAmount) === Math.round(grandTotalCost * 0.5)
+                        }
                         onChange={(e) => {
                           if (e.target.checked) {
-                            setFormData((prev) => ({ ...prev, depositAmount: Math.round(totalCost * 0.5) }));
+                            setFormData((prev) => ({
+                              ...prev,
+                              depositAmount: Math.round(grandTotalCost * 0.5)
+                            }));
                           } else {
                             setFormData((prev) => ({ ...prev, depositAmount: 0 }));
                           }
                         }}
                       />
-                      50% Abono
+                      50% Abono {hasVehicle ? '(Total General)' : ''}
                     </label>
                   </label>
                   <input
@@ -757,12 +780,23 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
                     onChange={handleChange}
                     min="0"
                   />
-                  {formData.depositAmount > 0 && totalCost > 0 && (
+                  {Number(formData.depositAmount) > 0 && grandTotalCost > 0 && (
                     <small style={{ color: 'var(--text-secondary)', display: 'block', marginTop: '0.5rem' }}>
-                      Saldo Pendiente:{' '}
-                      <strong style={{ color: 'var(--danger)' }}>
-                        ${(totalCost - formData.depositAmount).toLocaleString('es-CL')}
-                      </strong>
+                      {Number(formData.depositAmount) > grandTotalCost ? (
+                        <span>
+                          Abono supera el total por{' '}
+                          <strong style={{ color: 'var(--accent-primary)' }}>
+                            ${(Number(formData.depositAmount) - grandTotalCost).toLocaleString('es-CL')}
+                          </strong>
+                        </span>
+                      ) : (
+                        <>
+                          Saldo Pendiente{hasVehicle ? ' (Total General)' : ''}:{' '}
+                          <strong style={{ color: 'var(--danger)' }}>
+                            ${Math.max(0, grandTotalCost - Number(formData.depositAmount)).toLocaleString('es-CL')}
+                          </strong>
+                        </>
+                      )}
                     </small>
                   )}
                 </div>

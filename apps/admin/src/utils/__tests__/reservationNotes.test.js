@@ -142,4 +142,31 @@ describe('reservationNotes (vehículo, fechas, tarifas y resumen desglosado)', (
     expect(cabinOnly).toContain('Total a Pagar:* $210.000');
     expect(cabinOnly).not.toContain('Valor Vehículo');
   });
+
+  it('maneja vehículo cortesía ($0) y abono igual o mayor al total sin saldos negativos', () => {
+    const courtesyNote = applyVehicleNote('', {
+      hasVehicle: true,
+      scope: 'full_stay',
+      days: 2,
+      totalCost: 0,
+      vehicleDetail: 'Cortesía'
+    });
+    expect(courtesyNote).toBe('🚗 Vehículo: Sí | Estancia completa (2 días) | $0 — Cortesía');
+    expect(parseVehicleNote(courtesyNote)).toMatchObject({
+      hasVehicle: true,
+      scope: 'full_stay',
+      days: 2,
+      totalCost: 0,
+      vehicleDetail: 'Cortesía'
+    });
+
+    const overpaid = buildClientCostSummaryText({
+      cabinTotal: 100000,
+      depositAmount: 150000,
+      vehicleInfo: { hasVehicle: true, days: 1, totalCost: 40000 },
+      includeVehicle: true
+    });
+    expect(overpaid).toContain('Total General a Pagar:* $140.000');
+    expect(overpaid).toContain('Saldo pendiente:* $0');
+  });
 });

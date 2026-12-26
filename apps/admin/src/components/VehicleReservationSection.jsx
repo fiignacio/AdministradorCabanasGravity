@@ -106,33 +106,54 @@ const VehicleReservationSection = ({
         </div>
 
         {vehicleScope === 'custom_range' && (
-          <div className="form-row">
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label htmlFor="vehicle-start-date" className="form-label">Inicio Vehículo</label>
-              <input
-                id="vehicle-start-date"
-                type="date"
-                name="vehicleStartDate"
-                className="form-input"
-                value={vehicleStartDate}
-                onChange={(e) => onChangeStartDate(e.target.value)}
-                required
-              />
+          <>
+            <div className="form-row">
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="vehicle-start-date" className="form-label">Inicio Vehículo</label>
+                <input
+                  id="vehicle-start-date"
+                  type="date"
+                  name="vehicleStartDate"
+                  className="form-input"
+                  value={vehicleStartDate}
+                  onChange={(e) => onChangeStartDate(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="vehicle-end-date" className="form-label">Fin Vehículo</label>
+                <input
+                  id="vehicle-end-date"
+                  type="date"
+                  name="vehicleEndDate"
+                  className="form-input"
+                  value={vehicleEndDate}
+                  min={vehicleStartDate ? getNextDayStr(vehicleStartDate) : undefined}
+                  onChange={(e) => onChangeEndDate(e.target.value)}
+                  required
+                />
+              </div>
             </div>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label htmlFor="vehicle-end-date" className="form-label">Fin Vehículo</label>
-              <input
-                id="vehicle-end-date"
-                type="date"
-                name="vehicleEndDate"
-                className="form-input"
-                value={vehicleEndDate}
-                min={vehicleStartDate ? getNextDayStr(vehicleStartDate) : undefined}
-                onChange={(e) => onChangeEndDate(e.target.value)}
-                required
-              />
-            </div>
-          </div>
+            {stayStartDate &&
+              stayEndDate &&
+              vehicleStartDate &&
+              vehicleEndDate &&
+              (vehicleStartDate < stayStartDate || vehicleEndDate > stayEndDate) && (
+                <small
+                  role="status"
+                  style={{
+                    color: '#b7950b',
+                    background: 'rgba(241, 196, 15, 0.14)',
+                    border: '1px solid rgba(241, 196, 15, 0.35)',
+                    borderRadius: '6px',
+                    padding: '0.4rem 0.6rem',
+                    fontWeight: 600
+                  }}
+                >
+                  ⚠️ Las fechas del vehículo están fuera del rango de la estadía de la cabaña.
+                </small>
+              )}
+          </>
         )}
 
         <div className="form-row">
