@@ -247,20 +247,27 @@ UPDATE public.car_reservations
 SET "linkedCabinReservationId" = NULL
 WHERE "linkedCabinReservationId" IS NOT NULL AND trim("linkedCabinReservationId") = '';
 
-CREATE OR REPLACE FUNCTION public.normalize_reservation_optional_fks()
+CREATE OR REPLACE FUNCTION public.normalize_reservation_fks()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
-    IF TG_TABLE_NAME = 'reservations' THEN
-        IF NEW."referrerId" IS NOT NULL AND trim(NEW."referrerId") = '' THEN
-            NEW."referrerId" := NULL;
-        END IF;
-    ELSIF TG_TABLE_NAME = 'car_reservations' THEN
-        IF NEW."linkedCabinReservationId" IS NOT NULL AND trim(NEW."linkedCabinReservationId") = '' THEN
-            NEW."linkedCabinReservationId" := NULL;
-        END IF;
+    IF NEW."referrerId" IS NOT NULL AND trim(NEW."referrerId") = '' THEN
+        NEW."referrerId" := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.normalize_car_reservation_fks()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+    IF NEW."linkedCabinReservationId" IS NOT NULL AND trim(NEW."linkedCabinReservationId") = '' THEN
+        NEW."linkedCabinReservationId" := NULL;
     END IF;
     RETURN NEW;
 END;
@@ -269,12 +276,12 @@ $$;
 DROP TRIGGER IF EXISTS trg_normalize_reservation_fks ON public.reservations;
 CREATE TRIGGER trg_normalize_reservation_fks
     BEFORE INSERT OR UPDATE ON public.reservations
-    FOR EACH ROW EXECUTE FUNCTION public.normalize_reservation_optional_fks();
+    FOR EACH ROW EXECUTE FUNCTION public.normalize_reservation_fks();
 
 DROP TRIGGER IF EXISTS trg_normalize_car_reservation_fks ON public.car_reservations;
 CREATE TRIGGER trg_normalize_car_reservation_fks
     BEFORE INSERT OR UPDATE ON public.car_reservations
-    FOR EACH ROW EXECUTE FUNCTION public.normalize_reservation_optional_fks();
+    FOR EACH ROW EXECUTE FUNCTION public.normalize_car_reservation_fks();
 
 DO $$
 BEGIN
@@ -487,8 +494,8 @@ BEGIN
                     resource_id WITH =,
                     public.safe_iso_daterange(start_date, end_date) WITH &&
                 );
-        EXCEPTION WHEN exclusion_violation OR invalid_datetime_format THEN
-            RAISE NOTICE 'No se pudo activar excl_availability_slots_no_overlap por solapamientos históricos existentes; los locks transaccionales en RPC permanecen activos.';
+        EXCEPTION WHEN exclusion_violation OR data_exception THEN
+            RAISE NOTICE 'No se pudo activar excl_availability_slots_no_overlap por datos o solapamientos históricos; los locks transaccionales en RPC permanecen activos.';
         END;
     END IF;
 END $$;
