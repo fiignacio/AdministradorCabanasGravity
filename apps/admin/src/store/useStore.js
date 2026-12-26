@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   getSupabase,
+  getSafeErrorMessage,
   DEFAULT_BUSINESS_CONFIG,
   DEFAULT_PRICES,
   DEFAULT_SEASON_CONFIG,
@@ -12,6 +13,53 @@ import {
 } from '@cabanas/shared';
 
 export { getSupabase };
+
+const ADMIN_STORAGE_KEY = 'cabin-admin-storage';
+
+/**
+ * Normalizes empty optional foreign-key fields to null so strict FK constraints
+ * in PostgreSQL do not reject empty strings from controlled form inputs.
+ *
+ * @param {object} payload - Reservation or car reservation payload.
+ * @returns {object} Sanitized payload with nullable optional references.
+ */
+const normalizeOptionalReferences = (payload) => {
+  if (!payload || typeof payload !== 'object') return payload;
+  const next = { ...payload };
+  if ('referrerId' in next && (!next.referrerId || String(next.referrerId).trim() === '')) {
+    next.referrerId = null;
+  }
+  if (
+    'linkedCabinReservationId' in next &&
+    (!next.linkedCabinReservationId || String(next.linkedCabinReservationId).trim() === '')
+  ) {
+    next.linkedCabinReservationId = null;
+  }
+  return next;
+};
+
+/**
+ * Verifies whether the authenticated Supabase session belongs to an authorized admin.
+ * Falls back gracefully with a warning if the is_admin RPC has not been applied yet.
+ *
+ * @param {import('@supabase/supabase-js').SupabaseClient} supabaseClient - Active client.
+ * @returns {Promise<{allowed: boolean, reason?: string}>} Authorization check result.
+ */
+const verifyAdminAuthorization = async (supabaseClient) => {
+  const { data, error } = await supabaseClient.rpc('is_admin');
+  if (error) {
+    const missingRpc = error.code === 'PGRST202' || error.code === '42883';
+    if (missingRpc) {
+      console.warn('[Auth] Función RPC is_admin no encontrada. Ejecuta supabase/schema.sql para activar RBAC.');
+      return { allowed: true };
+    }
+    return { allowed: false, reason: 'No se pudieron verificar los permisos de administrador.' };
+  }
+  if (data !== true) {
+    return { allowed: false, reason: 'Tu cuenta no cuenta con permisos de administrador.' };
+  }
+  return { allowed: true };
+};
 
 const syncAppSettingsToSupabase = (state) => {
   const sb = getSupabase(state.syncConfig);
@@ -121,14 +169,17 @@ export const useStore = create(
         }
       },
 
-      // OFFLINE QUEUE
+      // OFFLINE QUEUE & SYNC ERROR STATE
       offlineQueue: [],
+      failedOfflineQueue: [],
+      syncError: null,
+      clearSyncError: () => set({ syncError: null }),
       addToOfflineQueue: (actionType, table, payload, originalId) => {
         set((state) => ({
           offlineQueue: [
             ...state.offlineQueue,
             {
-              id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
+              id: Date.now().toString() + Math.random().toString(36).slice(2, 7),
               timestamp: Date.now(),
               actionType,
               table,
@@ -141,22 +192,30 @@ export const useStore = create(
       removeFromOfflineQueue: (id) => {
         set((state) => ({ offlineQueue: state.offlineQueue.filter((item) => item.id !== id) }));
       },
-      handleMutationResponse: (error, actionType, table, payload, originalId) => {
-        if (error) {
-          const msg = error.message || '';
-          if (
-            msg.includes('Failed to fetch') ||
-            msg.includes('Could not find the table') ||
-            error.code === '42P01' ||
-            error.code === 'PGRST205'
-          ) {
-            console.warn(`[Supabase Sync] Tabla '${table}' pendiente de creación en Supabase o sin conexión. Guardando localmente.`);
-            get().addToOfflineQueue(actionType, table, payload, originalId);
-          } else {
-            console.error(error);
-            alert(`Error base de datos (${table}): ${error.message}`);
-          }
+      handleMutationResponse: (error, actionType, table, payload, originalId, rollbackFn) => {
+        if (!error) {
+          set({ syncError: null });
+          return;
         }
+        const msg = error.message || '';
+        if (
+          msg.includes('Failed to fetch') ||
+          msg.includes('Could not find the table') ||
+          error.code === '42P01' ||
+          error.code === 'PGRST205'
+        ) {
+          console.warn(`[Supabase Sync] Tabla '${table}' pendiente de creación en Supabase o sin conexión. Guardando localmente.`);
+          get().addToOfflineQueue(actionType, table, payload, originalId);
+          return;
+        }
+
+        if (typeof rollbackFn === 'function') {
+          rollbackFn();
+        }
+        const safeMessage = getSafeErrorMessage(error, 'No se pudo guardar el cambio en la base de datos.');
+        console.error(error);
+        set({ syncError: safeMessage });
+        alert(safeMessage);
       },
       processOfflineQueue: async () => {
         const queue = get().offlineQueue;
@@ -165,9 +224,8 @@ export const useStore = create(
         const sb = getSupabase(get().syncConfig);
         if (!sb) return;
 
-        console.log(`Procesando ${queue.length} operaciones offline...`);
-
         let newQueue = [...queue];
+        const nextFailed = [...(get().failedOfflineQueue || [])];
 
         for (let i = 0; i < queue.length; i++) {
           const item = queue[i];
@@ -193,7 +251,9 @@ export const useStore = create(
               console.warn('[Supabase Sync] Sin conexión de red. Pausando cola offline.');
               break;
             } else {
-              console.error('[Supabase Sync] Error no recuperable en ítem de la cola (se descarta para evitar bloqueo):', item, error);
+              const reason = getSafeErrorMessage(error, 'Operación rechazada por la base de datos.');
+              console.error('[Supabase Sync] Operación offline fallida registrada para revisión:', item, error);
+              nextFailed.push({ ...item, failedAt: Date.now(), reason });
               newQueue = newQueue.filter((q) => q.id !== item.id);
             }
           } catch (err) {
@@ -202,86 +262,102 @@ export const useStore = create(
           }
         }
 
-        set({ offlineQueue: newQueue });
+        set({ offlineQueue: newQueue, failedOfflineQueue: nextFailed });
       },
 
       cabins: DEFAULT_CABINS,
       addCabin: (cabin) => {
-        const newCabin = { ...cabin, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
-        set((state) => ({ cabins: [...state.cabins, newCabin] }));
+        const previousCabins = get().cabins;
+        const newCabin = { ...cabin, id: Date.now().toString() + Math.random().toString(36).slice(2, 7) };
+        set({ cabins: [...previousCabins, newCabin] });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ cabins: previousCabins });
           sb.from('cabins')
             .insert([newCabin])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'cabins', newCabin))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'cabins', newCabin));
+            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'cabins', newCabin, null, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'cabins', newCabin, null, rollback));
         }
       },
       updateCabin: (id, updatedData) => {
-        set((state) => ({ cabins: state.cabins.map((c) => (c.id === id ? { ...c, ...updatedData } : c)) }));
+        const previousCabins = get().cabins;
+        set({ cabins: previousCabins.map((c) => (c.id === id ? { ...c, ...updatedData } : c)) });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ cabins: previousCabins });
           sb.from('cabins')
             .update(updatedData)
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'cabins', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'cabins', updatedData, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'cabins', updatedData, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'cabins', updatedData, id, rollback));
         }
       },
       deleteCabin: (id) => {
-        set((state) => ({ cabins: state.cabins.filter((c) => c.id !== id) }));
+        const previousCabins = get().cabins;
+        set({ cabins: previousCabins.filter((c) => c.id !== id) });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ cabins: previousCabins });
           sb.from('cabins')
             .delete()
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'cabins', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'cabins', null, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'cabins', null, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'cabins', null, id, rollback));
         }
       },
 
       reservations: [],
       addReservation: (reservation) => {
-        const newRes = { ...reservation, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
-        set((state) => ({ reservations: [...state.reservations, newRes] }));
+        const previousReservations = get().reservations;
+        const newRes = normalizeOptionalReferences({
+          ...reservation,
+          id: Date.now().toString() + Math.random().toString(36).slice(2, 7)
+        });
+        set({ reservations: [...previousReservations, newRes] });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ reservations: previousReservations });
           sb.from('reservations')
             .insert([newRes])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'reservations', newRes))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'reservations', newRes));
+            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'reservations', newRes, null, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'reservations', newRes, null, rollback));
         }
 
         return newRes.id;
       },
       updateReservation: (id, updatedData) => {
-        set((state) => ({
-          reservations: state.reservations.map((res) => (res.id === id ? { ...res, ...updatedData } : res))
-        }));
+        const previousReservations = get().reservations;
+        const sanitizedUpdate = normalizeOptionalReferences(updatedData);
+        set({
+          reservations: previousReservations.map((res) => (res.id === id ? { ...res, ...sanitizedUpdate } : res))
+        });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ reservations: previousReservations });
           sb.from('reservations')
-            .update(updatedData)
+            .update(sanitizedUpdate)
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'reservations', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'reservations', updatedData, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'reservations', sanitizedUpdate, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'reservations', sanitizedUpdate, id, rollback));
         }
       },
       deleteReservation: (id) => {
-        set((state) => ({ reservations: state.reservations.filter((res) => res.id !== id) }));
+        const previousReservations = get().reservations;
+        set({ reservations: previousReservations.filter((res) => res.id !== id) });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ reservations: previousReservations });
           sb.from('reservations')
             .delete()
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'reservations', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'reservations', null, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'reservations', null, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'reservations', null, id, rollback));
         }
       },
 
@@ -327,7 +403,10 @@ export const useStore = create(
       // CAR RESERVATIONS
       carReservations: [],
       addCarReservation: (res) => {
-        const newRes = { ...res, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
+        const newRes = normalizeOptionalReferences({
+          ...res,
+          id: Date.now().toString() + Math.random().toString(36).slice(2, 7)
+        });
         set((state) => ({ carReservations: [...state.carReservations, newRes] }));
 
         const sb = getSupabase(get().syncConfig);
@@ -339,17 +418,18 @@ export const useStore = create(
         }
       },
       updateCarReservation: (id, updatedData) => {
+        const sanitizedUpdate = normalizeOptionalReferences(updatedData);
         set((state) => ({
-          carReservations: state.carReservations.map((r) => (r.id === id ? { ...r, ...updatedData } : r))
+          carReservations: state.carReservations.map((r) => (r.id === id ? { ...r, ...sanitizedUpdate } : r))
         }));
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
           sb.from('car_reservations')
-            .update(updatedData)
+            .update(sanitizedUpdate)
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'car_reservations', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'car_reservations', updatedData, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'car_reservations', sanitizedUpdate, id))
+            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'car_reservations', sanitizedUpdate, id));
         }
       },
       deleteCarReservation: (id) => {
@@ -508,15 +588,17 @@ export const useStore = create(
       login: async (email, password) => {
         const sb = getSupabase(get().syncConfig);
 
-        // Modo demo local si Supabase no está configurado
+        // Modo demo local estrictamente restringido a desarrollo con bandera explícita
         if (!sb) {
-          if (email && password) {
+          const allowLocalDemo =
+            import.meta.env.DEV && import.meta.env.VITE_ALLOW_LOCAL_DEMO === 'true';
+          if (allowLocalDemo && email && password) {
             const mockUser = { id: 'admin-local-1', email: email.toLowerCase(), role: 'admin', isLocal: true };
             const mockSession = { access_token: 'local-admin-session', user: mockUser };
             set({ user: mockUser, session: mockSession, authError: null });
             return true;
           }
-          set({ authError: 'Ingrese usuario y contraseña válidos' });
+          set({ authError: 'El servicio de autenticación no está configurado.' });
           return false;
         }
 
@@ -524,19 +606,23 @@ export const useStore = create(
           const { data, error } = await sb.auth.signInWithPassword({ email, password });
           if (error) {
             set({
-              authError:
-                error.message === 'Invalid login credentials'
-                  ? 'Credenciales inválidas. Verifica el usuario creado en Supabase Authentication.'
-                  : error.message || 'Error de autenticación'
+              authError: getSafeErrorMessage(error, 'Credenciales inválidas. Intenta nuevamente.')
             });
             return false;
           }
+
+          const authz = await verifyAdminAuthorization(sb);
+          if (!authz.allowed) {
+            await sb.auth.signOut();
+            set({ user: null, session: null, authError: authz.reason });
+            return false;
+          }
+
           set({ user: data.user, session: data.session, authError: null });
-          // Cargar datos inmediatamente con la sesión autenticada (requerido para RLS)
           get().fetchFromSupabase();
           return true;
         } catch (err) {
-          set({ authError: err.message });
+          set({ authError: getSafeErrorMessage(err, 'No se pudo iniciar sesión.') });
           return false;
         }
       },
@@ -550,13 +636,28 @@ export const useStore = create(
             console.warn('SignOut error:', e);
           }
         }
-        set({ user: null, session: null, authError: null });
+        set({
+          user: null,
+          session: null,
+          authError: null,
+          reservations: [],
+          carReservations: [],
+          tourReservations: [],
+          referrers: [],
+          adminNotifications: [],
+          offlineQueue: []
+        });
+        try {
+          localStorage.removeItem(ADMIN_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors in restricted environments
+        }
       },
 
       checkSession: async () => {
         const sb = getSupabase(get().syncConfig);
         if (!sb) {
-          set({ isAuthChecking: false });
+          set({ session: null, user: null, isAuthChecking: false });
           return;
         }
 
@@ -566,22 +667,42 @@ export const useStore = create(
           } = await sb.auth.getSession();
 
           if (session) {
-            set({ session, user: session.user || null, isAuthChecking: false });
+            const authz = await verifyAdminAuthorization(sb);
+            if (!authz.allowed) {
+              await sb.auth.signOut();
+              set({ session: null, user: null, authError: authz.reason, isAuthChecking: false });
+            } else {
+              set({ session, user: session.user || null, isAuthChecking: false });
+            }
           } else {
             set({ session: null, user: null, isAuthChecking: false });
           }
 
-          sb.auth.onAuthStateChange((_event, nextSession) => {
+          sb.auth.onAuthStateChange(async (_event, nextSession) => {
             if (nextSession) {
+              const authz = await verifyAdminAuthorization(sb);
+              if (!authz.allowed) {
+                await sb.auth.signOut();
+                set({ session: null, user: null, authError: authz.reason });
+                return;
+              }
               set({ session: nextSession, user: nextSession.user || null });
               get().fetchFromSupabase();
             } else {
-              set({ session: null, user: null });
+              set({
+                session: null,
+                user: null,
+                reservations: [],
+                carReservations: [],
+                tourReservations: [],
+                referrers: [],
+                adminNotifications: []
+              });
             }
           });
         } catch (err) {
           console.warn('CheckSession error:', err);
-          set({ isAuthChecking: false });
+          set({ session: null, user: null, isAuthChecking: false });
         }
       },
 
@@ -590,80 +711,83 @@ export const useStore = create(
         const sb = getSupabase(get().syncConfig);
         if (!sb) return;
 
-        console.log('Iniciando sincronización Admin con Supabase...');
+        try {
+          // 0. Configuración global (app_settings)
+          const { data: settingsData, error: settingsError } = await sb
+            .from('app_settings')
+            .select('*')
+            .eq('id', 'default')
+            .maybeSingle();
 
-        // 0. Configuración global (app_settings)
-        const { data: settingsData, error: settingsError } = await sb
-          .from('app_settings')
-          .select('*')
-          .eq('id', 'default')
-          .maybeSingle();
+          if (settingsError && settingsError.code !== 'PGRST205' && settingsError.code !== '42P01') {
+            console.warn('Info app_settings:', settingsError.message);
+          } else if (settingsData) {
+            set((state) => ({
+              businessConfig: settingsData.business_config
+                ? { ...state.businessConfig, ...settingsData.business_config }
+                : state.businessConfig,
+              prices: settingsData.prices ? { ...state.prices, ...settingsData.prices } : state.prices,
+              seasonConfig: settingsData.season_config
+                ? { ...state.seasonConfig, ...settingsData.season_config }
+                : state.seasonConfig,
+              discountConfig: settingsData.discount_config
+                ? { ...state.discountConfig, ...settingsData.discount_config }
+                : state.discountConfig
+            }));
+          }
 
-        if (settingsError && settingsError.code !== 'PGRST205' && settingsError.code !== '42P01') {
-          console.warn('Info app_settings:', settingsError.message);
-        } else if (settingsData) {
-          set((state) => ({
-            businessConfig: settingsData.business_config
-              ? { ...state.businessConfig, ...settingsData.business_config }
-              : state.businessConfig,
-            prices: settingsData.prices ? { ...state.prices, ...settingsData.prices } : state.prices,
-            seasonConfig: settingsData.season_config
-              ? { ...state.seasonConfig, ...settingsData.season_config }
-              : state.seasonConfig,
-            discountConfig: settingsData.discount_config
-              ? { ...state.discountConfig, ...settingsData.discount_config }
-              : state.discountConfig
-          }));
+          const { data: cabinsData, error: cabinsError } = await sb.from('cabins').select('*');
+          if (cabinsError) console.error('Error al obtener cabañas:', cabinsError);
+          else if (cabinsData) set({ cabins: cabinsData });
+
+          const { data: resData, error: resError } = await sb.from('reservations').select('*');
+          if (resError) console.error('Error al obtener reservas:', resError);
+          else if (resData) set({ reservations: resData });
+
+          const { data: carsData, error: carsError } = await sb.from('cars').select('*');
+          if (carsError) console.error('Error cars:', carsError);
+          else if (carsData) set({ cars: carsData });
+
+          const { data: carResData, error: carResError } = await sb.from('car_reservations').select('*');
+          if (carResError) console.error('Error car reservations:', carResError);
+          else if (carResData) set({ carReservations: carResData });
+
+          const { data: toursData, error: toursError } = await sb.from('tours').select('*');
+          if (toursError && toursError.code !== 'PGRST205' && toursError.code !== '42P01') {
+            console.warn('Info tours:', toursError.message);
+          } else if (toursData) set({ tours: toursData });
+
+          const { data: tourResData, error: tourResError } = await sb.from('tour_reservations').select('*');
+          if (tourResError && tourResError.code !== 'PGRST205' && tourResError.code !== '42P01') {
+            console.warn('Info tour reservations:', tourResError.message);
+          } else if (tourResData) set({ tourReservations: tourResData });
+
+          const { data: refData, error: refError } = await sb.from('referrers').select('*');
+          if (refError && refError.code !== 'PGRST205' && refError.code !== '42P01') {
+            console.error('Error referrers:', refError);
+          } else if (refData) set({ referrers: refData });
+
+          // Notificaciones internas desde la web pública
+          const { data: notifData, error: notifError } = await sb
+            .from('admin_notifications')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(30);
+          if (notifError && notifError.code !== 'PGRST205' && notifError.code !== '42P01') {
+            console.warn('Info admin_notifications:', notifError.message);
+          } else if (notifData) set({ adminNotifications: notifData });
+
+          set({ syncError: null });
+        } catch (err) {
+          console.error('[Supabase Sync] Excepción al sincronizar datos:', err);
+          set({ syncError: getSafeErrorMessage(err, 'No se pudo sincronizar con Supabase.') });
         }
-
-        const { data: cabinsData, error: cabinsError } = await sb.from('cabins').select('*');
-        if (cabinsError) console.error('Error al obtener cabañas:', cabinsError);
-        else if (cabinsData) set({ cabins: cabinsData });
-
-        const { data: resData, error: resError } = await sb.from('reservations').select('*');
-        if (resError) console.error('Error al obtener reservas:', resError);
-        else if (resData) set({ reservations: resData });
-
-        const { data: carsData, error: carsError } = await sb.from('cars').select('*');
-        if (carsError) console.error('Error cars:', carsError);
-        else if (carsData) set({ cars: carsData });
-
-        const { data: carResData, error: carResError } = await sb.from('car_reservations').select('*');
-        if (carResError) console.error('Error car reservations:', carResError);
-        else if (carResData) set({ carReservations: carResData });
-
-        const { data: toursData, error: toursError } = await sb.from('tours').select('*');
-        if (toursError && toursError.code !== 'PGRST205' && toursError.code !== '42P01') {
-          console.warn('Info tours:', toursError.message);
-        } else if (toursData) set({ tours: toursData });
-
-        const { data: tourResData, error: tourResError } = await sb.from('tour_reservations').select('*');
-        if (tourResError && tourResError.code !== 'PGRST205' && tourResError.code !== '42P01') {
-          console.warn('Info tour reservations:', tourResError.message);
-        } else if (tourResData) set({ tourReservations: tourResData });
-
-        const { data: refData, error: refError } = await sb.from('referrers').select('*');
-        if (refError && refError.code !== 'PGRST205' && refError.code !== '42P01') {
-          console.error('Error referrers:', refError);
-        } else if (refData) set({ referrers: refData });
-
-        // Notificaciones internas desde la web pública
-        const { data: notifData, error: notifError } = await sb
-          .from('admin_notifications')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(30);
-        if (notifError && notifError.code !== 'PGRST205' && notifError.code !== '42P01') {
-          console.warn('Info admin_notifications:', notifError.message);
-        } else if (notifData) set({ adminNotifications: notifData });
       },
 
       // Realtime Sync
       initRealtimeSubscription: () => {
         const sb = getSupabase(get().syncConfig);
         if (!sb) return null;
-
-        console.log('Iniciando suscripciones Admin en tiempo real...');
 
         const handleRealtimeEvent = (table, stateKey) => (payload) => {
           if (payload.eventType === 'INSERT') {
@@ -741,11 +865,7 @@ export const useStore = create(
               }));
             }
           })
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              console.log('✅ Panel Admin conectado a Supabase Realtime');
-            }
-          });
+          .subscribe();
 
         return () => {
           sb.removeChannel(channel);
@@ -753,7 +873,15 @@ export const useStore = create(
       }
     }),
     {
-      name: 'cabin-admin-storage'
+      name: ADMIN_STORAGE_KEY,
+      // Persistir solo preferencias no sensibles y cola offline; nunca PII, sesiones ni claves API.
+      partialize: (state) => ({
+        businessConfig: state.businessConfig,
+        prices: state.prices,
+        seasonConfig: state.seasonConfig,
+        discountConfig: state.discountConfig,
+        offlineQueue: state.offlineQueue
+      })
     }
   )
 );

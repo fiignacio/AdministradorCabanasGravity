@@ -1,8 +1,23 @@
 -- =================================================================
 -- SCRIPT DE ENTIDADES DE QA / SEED DATA - ADMINISTRADOR DE CABAÑAS
--- Proyecto: Cabañas Manuara (AdministradorCabanasGravity)
--- Descripción: Conjunto completo de datos de prueba para validación QA de Cabañas Manuara
+-- Proyecto: Cabañas Manuara
+-- Descripción: Conjunto de datos de prueba para validación QA en entorno aislado
+--
+-- PROTECCIÓN CONTRA EJECUCIÓN ACCIDENTAL EN PRODUCCIÓN:
+-- Para ejecutar este script en un entorno LOCAL o STAGING, descomenta y
+-- ejecuta primero dentro de la misma transacción:
+--   BEGIN;
+--   SET LOCAL app.allow_qa_seed = 'true';
+--   ... (contenido de este script) ...
+--   COMMIT;
 -- =================================================================
+
+DO $$
+BEGIN
+    IF COALESCE(current_setting('app.allow_qa_seed', true), '') <> 'true' THEN
+        RAISE EXCEPTION 'Bloqueado por seguridad: qa_entities_seed.sql requiere SET LOCAL app.allow_qa_seed = ''true'' en un entorno aislado (nunca producción).';
+    END IF;
+END $$;
 
 -- 1. CABAÑAS (Entidades de Cabañas con variaciones de capacidad y propietarios)
 INSERT INTO public.cabins (id, name, type, "maxCapacity", color) VALUES

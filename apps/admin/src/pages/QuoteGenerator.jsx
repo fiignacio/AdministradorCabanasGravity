@@ -3,13 +3,20 @@ import { Download, Calendar, Users, Car, Moon, Sun } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import { format, differenceInDays, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { useStore, getSupabase } from '../store/useStore';
+import { useStore } from '../store/useStore';
+import { uploadPrivatePdfAndGetSignedUrl } from '../services/documentStorageService';
 import { generateWhatsAppLink, generateQuoteMessage } from '../utils/whatsapp';
-import { isHighSeason as isHighSeasonUtil, getHighSeasonText, getLowSeasonText, calculateQuoteCabinCost } from '../utils/pricing';
+import {
+  isHighSeason as isHighSeasonUtil,
+  getHighSeasonText,
+  getLowSeasonText,
+  calculateQuoteCabinCost,
+  calculateReservationCost
+} from '../utils/pricing';
 import './QuoteGenerator.css';
 
 export default function QuoteGenerator() {
-  const { prices, seasonConfig, discountConfig } = useStore();
+  const { prices, seasonConfig, discountConfig, cars } = useStore();
 
   
   const [dateMode, setDateMode] = useState('dates'); // 'dates' | 'season'
@@ -25,8 +32,17 @@ export default function QuoteGenerator() {
   const [children, setChildren] = useState(0);
   const [babies, setBabies] = useState(0);
 
+  const activeCars = useMemo(() => (cars || []).filter((car) => car.isActive !== false), [cars]);
   const [includeCar, setIncludeCar] = useState(false);
+  const [selectedCarId, setSelectedCarId] = useState('');
   const [carDays, setCarDays] = useState(1);
+
+  const selectedCar = useMemo(() => {
+    if (selectedCarId) {
+      return activeCars.find((car) => String(car.id) === String(selectedCarId)) || activeCars[0] || null;
+    }
+    return activeCars[0] || null;
+  }, [activeCars, selectedCarId]);
 
   const invoiceRef = useRef(null);
 
@@ -56,8 +72,19 @@ export default function QuoteGenerator() {
   const totalAdults = adults * priceAdult * nights;
   const totalChildren = children * priceChild * nights;
 
-  // Subtotal Cabaña con descuento por larga estadía (si aplica)
+  // Subtotal Cabaña: noche por noche en fechas exactas (cruces de temporada) o estimación por temporada
   const subtotal = useMemo(() => {
+    if (dateMode === 'dates') {
+      return calculateReservationCost(
+        format(startDate, 'yyyy-MM-dd'),
+        format(endDate, 'yyyy-MM-dd'),
+        adults,
+        children,
+        prices,
+        seasonConfig,
+        discountConfig
+      );
+    }
     return calculateQuoteCabinCost({
       nights,
       adults,
@@ -66,12 +93,19 @@ export default function QuoteGenerator() {
       prices,
       discountConfig
     });
-  }, [nights, adults, children, isHighSeason, prices, discountConfig]);
+  }, [dateMode, startDate, endDate, nights, adults, children, isHighSeason, prices, seasonConfig, discountConfig]);
 
-
-  
-  // Extra Car
-  const carPricePerDay = carDays >= 3 ? 40000 : 45000;
+  // Extra Car basado en catálogo real de vehículos en Supabase
+  const carPricePerDay = useMemo(() => {
+    if (selectedCar) {
+      const hasPromo =
+        Number(selectedCar.promoThresholdDays || 0) > 0 &&
+        carDays >= Number(selectedCar.promoThresholdDays) &&
+        Number(selectedCar.promoDailyRate || 0) > 0;
+      return hasPromo ? Number(selectedCar.promoDailyRate) : Number(selectedCar.dailyRate || 0);
+    }
+    return carDays >= 3 ? 40000 : 45000;
+  }, [selectedCar, carDays]);
   const totalCar = includeCar ? carDays * carPricePerDay : 0;
 
   const grandTotal = subtotal + totalCar;
@@ -121,57 +155,21 @@ export default function QuoteGenerator() {
     
     setTimeout(async () => {
       try {
-        const element = invoiceRef.current;
-        const options = getPdfOptions();
-        
-        // Generar Blob
-        const pdfWorker = html2pdf().set(options).from(element);
-        const pdfBlob = await pdfWorker.output('blob');
-        
-        // 1. Descargar localmente
-        const blobUrl = URL.createObjectURL(pdfBlob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = options.filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
+        const signedPdfUrl = await uploadPrivatePdfAndGetSignedUrl({
+          element: invoiceRef.current,
+          pdfOptions: getPdfOptions(),
+          folder: 'quotes',
+          syncConfig: useStore.getState().syncConfig
+        });
 
-        // 2. Subir a Supabase Storage
-        const sb = getSupabase(useStore.getState().syncConfig);
-        if (!sb) {
-          throw new Error("No hay conexión a Supabase. No se pudo subir el archivo.");
-        }
-
-        const fileName = `${Date.now()}_${options.filename}`;
-        const { error: uploadError } = await sb.storage
-          .from('quotes')
-          .upload(fileName, pdfBlob, {
-            contentType: 'application/pdf',
-            cacheControl: '3600',
-            upsert: false
-          });
-
-        if (uploadError) {
-          throw uploadError;
-        }
-
-        // 3. Obtener URL Pública
-        const { data: publicUrlData } = sb.storage
-          .from('quotes')
-          .getPublicUrl(fileName);
-
-        const pdfPublicUrl = publicUrlData.publicUrl;
-
-        // 4. Abrir WhatsApp
-        const waMessage = generateQuoteMessage(titular, pdfPublicUrl);
+        const waMessage = generateQuoteMessage(titular, signedPdfUrl);
         const waLink = generateWhatsAppLink(clientPhone, waMessage);
-        window.open(waLink, '_blank', 'noopener,noreferrer');
-
+        if (waLink) {
+          window.open(waLink, '_blank', 'noopener,noreferrer');
+        }
       } catch (err) {
-        console.error("Error al procesar la cotización:", err);
-        alert(`Ocurrió un error al subir el archivo: ${err.message}`);
+        console.error('Error al procesar la cotización:', err);
+        alert(err instanceof Error ? err.message : 'No se pudo generar o compartir la cotización.');
       } finally {
         setIsUploading(false);
         setIsExporting(false);
@@ -400,16 +398,35 @@ export default function QuoteGenerator() {
                 </label>
 
                 {includeCar && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '1rem', paddingLeft: '2rem' }}>
-                    <span style={{ fontSize: '0.9rem', fontWeight: '500' }}>Cantidad de días:</span>
-                    <input 
-                      type="number" 
-                      min="1" 
-                      value={carDays} 
-                      onChange={(e) => setCarDays(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="form-input"
-                      style={{ width: '80px', padding: '0.5rem' }}
-                    />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem', paddingLeft: '2rem' }}>
+                    {activeCars.length > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.9rem', fontWeight: '500' }}>Vehículo:</span>
+                        <select
+                          className="form-input"
+                          style={{ width: 'auto', minWidth: '180px', padding: '0.45rem 0.6rem' }}
+                          value={selectedCar?.id || ''}
+                          onChange={(e) => setSelectedCarId(e.target.value)}
+                        >
+                          {activeCars.map((car) => (
+                            <option key={car.id} value={car.id}>
+                              {car.name} ({formatCurrency(car.dailyRate)}/día)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ fontSize: '0.9rem', fontWeight: '500' }}>Cantidad de días:</span>
+                      <input 
+                        type="number" 
+                        min="1" 
+                        value={carDays} 
+                        onChange={(e) => setCarDays(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                        className="form-input"
+                        style={{ width: '80px', padding: '0.5rem' }}
+                      />
+                    </div>
                   </div>
                 )}
               </div>
@@ -434,10 +451,20 @@ export default function QuoteGenerator() {
                   <strong>Titular:</strong> <span>{titular || '—'}</span>
                 </div>
                 <div className="invoice-detail-row">
-                  <strong>Check-in:</strong> <span>{format(startDate, "dd MMM yyyy", { locale: es })}</span>
+                  <strong>Check-in:</strong>{' '}
+                  <span>
+                    {dateMode === 'season'
+                      ? `Por definir (${isHighSeason ? 'Temporada Alta' : 'Temporada Baja'})`
+                      : format(startDate, 'dd MMM yyyy', { locale: es })}
+                  </span>
                 </div>
                 <div className="invoice-detail-row">
-                  <strong>Check-out:</strong> <span>{format(endDate, "dd MMM yyyy", { locale: es })}</span>
+                  <strong>Check-out:</strong>{' '}
+                  <span>
+                    {dateMode === 'season'
+                      ? 'Por definir'
+                      : format(endDate, 'dd MMM yyyy', { locale: es })}
+                  </span>
                 </div>
                 <div className="invoice-detail-row">
                   <strong>Duración:</strong> <span>{nights} {nights === 1 ? 'noche' : 'noches'}</span>
@@ -475,7 +502,10 @@ export default function QuoteGenerator() {
                   <div style={{ marginTop: '1rem' }}>
                     <div className="invoice-section-title">EXTRAS</div>
                     <div className="invoice-detail-row">
-                      <span>Arriendo Vehículo ({carDays} {carDays === 1 ? 'día' : 'días'}):</span>
+                      <span>
+                        Arriendo {selectedCar ? selectedCar.name : 'Vehículo'} ({carDays}{' '}
+                        {carDays === 1 ? 'día' : 'días'}):
+                      </span>
                       <span>{formatCurrency(totalCar)}</span>
                     </div>
                   </div>

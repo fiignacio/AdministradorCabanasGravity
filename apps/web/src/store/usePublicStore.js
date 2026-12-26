@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   getSupabase,
+  getSafeErrorMessage,
   DEFAULT_BUSINESS_CONFIG,
   DEFAULT_PRICES,
   DEFAULT_SEASON_CONFIG,
@@ -107,35 +108,8 @@ export const usePublicStore = create((set, get) => ({
           occupiedCarSlots: normalized.filter((s) => s.resourceType === 'car'),
           isConnected: true
         });
-      } else if (slotsError?.code === '42P01' || slotsError?.code === 'PGRST205') {
-        // Fallback temporal si todavía no se ejecuta supabase/schema.sql
-        console.warn('[Web Pública] Tabla availability_slots no encontrada. Usando consulta de respaldo.');
-        const [{ data: resData }, { data: carResData }] = await Promise.all([
-          sb.from('reservations').select('id, "cabinId", "startDate", "endDate", status'),
-          sb.from('car_reservations').select('id, "carId", "startDate", "endDate", status')
-        ]);
-
-        set({
-          occupiedCabinSlots: (resData || [])
-            .filter((r) => !['archived', 'cancelled', 'rejected'].includes(r.status))
-            .map((r) => ({
-              id: `cabin:${r.id}`,
-              resourceType: 'cabin',
-              resourceId: String(r.cabinId),
-              startDate: r.startDate,
-              endDate: r.endDate
-            })),
-          occupiedCarSlots: (carResData || [])
-            .filter((r) => !['archived', 'cancelled', 'rejected'].includes(r.status))
-            .map((r) => ({
-              id: `car:${r.id}`,
-              resourceType: 'car',
-              resourceId: String(r.carId),
-              startDate: r.startDate,
-              endDate: r.endDate
-            })),
-          isConnected: true
-        });
+      } else if (slotsError) {
+        console.warn('[Web Pública] No se pudo consultar availability_slots:', slotsError.code);
       }
     } catch (err) {
       console.error('[Web Pública] Error al sincronizar con Supabase:', err);
@@ -252,7 +226,13 @@ export const usePublicStore = create((set, get) => ({
     const sb = getSupabase();
 
     if (!sb) {
-      // Modo demo sin variables de Supabase configuradas
+      if (!import.meta.env.DEV) {
+        return {
+          ok: false,
+          error: 'El sistema de reservas no está disponible temporalmente. Contáctanos por WhatsApp.'
+        };
+      }
+      // Modo demo local únicamente en desarrollo sin variables de Supabase configuradas
       const demoId = `demo-${Date.now()}`;
       set((state) => ({
         occupiedCabinSlots: cabinId
@@ -336,60 +316,12 @@ export const usePublicStore = create((set, get) => ({
       return { ok: true, data };
     }
 
-    // 2. Fallback si el usuario aún no ejecutó supabase/schema.sql (RPC no existe)
-    const rpcMissing = error.code === 'PGRST202' || error.code === '42883';
-    if (!rpcMissing) {
-      return { ok: false, error: error.message || 'No se pudo registrar tu solicitud.' };
-    }
-
-    try {
-      let cabinResId = null;
-      if (cabinId) {
-        cabinResId = Date.now().toString() + Math.random().toString(36).slice(2, 7);
-        const { error: resErr } = await sb.from('reservations').insert([
-          {
-            id: cabinResId,
-            cabinId,
-            clientName,
-            clientPhone,
-            startDate,
-            endDate,
-            adults: Number(adults),
-            childrenCount: Number(childrenCount),
-            babiesCount: Number(babiesCount),
-            totalCost: Number(totalCost),
-            depositAmount: Number(depositAmount),
-            paymentMethod: 'Por Confirmar',
-            status: 'pending',
-            notes: notes || ''
-          }
-        ]);
-        if (resErr) return { ok: false, error: resErr.message };
-      }
-
-      if (carId && carId !== 'none') {
-        const carResId = Date.now().toString() + Math.random().toString(36).slice(2, 7);
-        await sb.from('car_reservations').insert([
-          {
-            id: carResId,
-            carId,
-            clientName,
-            clientPhone,
-            startDate: carStartDate || startDate,
-            endDate: carEndDate || endDate,
-            totalCost: Number(carTotalCost || 0),
-            depositAmount: Number(carDepositAmount || 0),
-            paymentMethod: 'Por Confirmar',
-            status: 'pending',
-            linkedCabinReservationId: cabinResId,
-            notes: notes || ''
-          }
-        ]);
-      }
-
-      return { ok: true, data: { cabinReservationId: cabinResId, status: 'pending' } };
-    } catch (fallbackErr) {
-      return { ok: false, error: fallbackErr.message || 'Error de conexión al enviar la solicitud.' };
-    }
+    return {
+      ok: false,
+      error: getSafeErrorMessage(
+        error,
+        'No se pudo registrar tu solicitud. Intenta nuevamente o contáctanos por WhatsApp.'
+      )
+    };
   }
 }));

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store/useStore';
 import { Users, Plus, Edit2, Trash2, CheckCircle, Clock, FileText, Download } from 'lucide-react';
 import { formatSafeDate, parseSafeDate } from '../utils/dateUtils';
-import html2pdf from 'html2pdf.js';
+import { exportReferrersCsv, exportReferrersPdf } from '../services/referrerExportService';
 import './Referrers.css';
 
 const Referrers = () => {
@@ -66,127 +66,26 @@ const Referrers = () => {
   };
 
   const generatePDF = (referrerId = null) => {
-    const element = document.createElement('div');
-    element.style.padding = '20px';
-    element.style.fontFamily = 'sans-serif';
-    element.style.color = '#333';
-
-    let targetReferrers = referrers;
-    if (referrerId) {
-      targetReferrers = referrers.filter(r => r.id === referrerId);
-    }
-
     const monthName = months.find(m => m.id === selectedMonth)?.name || 'General';
-
-    let html = `
-      <div style="border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 20px;">
-        <h2>Reporte de Cuadre de Referentes y Agencias</h2>
-        <p><strong>Período:</strong> ${monthName} ${selectedYear}</p>
-      </div>
-    `;
-
-    targetReferrers.forEach(ref => {
-      const refReservations = relevantReservations.filter(res => res.referrerId === ref.id);
-      const totalCobrado = refReservations.filter(r => r.referrerStatus === 'paid').reduce((sum, r) => sum + Number(r.totalCost), 0);
-      const totalPendiente = refReservations.filter(r => r.referrerStatus !== 'paid').reduce((sum, r) => sum + Number(r.totalCost), 0);
-
-      html += `
-        <div style="margin-bottom: 30px; border: 1px solid #ccc; padding: 15px; border-radius: 8px;">
-          <h3 style="margin-top: 0; color: #2c3e50;">${ref.name}</h3>
-          <p style="font-size: 0.9rem; color: #666;">Contacto: ${ref.phone || 'S/T'} ${ref.email ? '| ' + ref.email : ''}</p>
-          
-          <div style="display: flex; gap: 20px; margin-bottom: 15px;">
-            <div style="background: #e8f8f5; padding: 10px; border-radius: 5px; flex: 1;">
-              <small>Total Cobrado:</small><br/>
-              <strong style="color: #27ae60; font-size: 1.2rem;">$${totalCobrado.toLocaleString('es-CL')}</strong>
-            </div>
-            <div style="background: #fef9e7; padding: 10px; border-radius: 5px; flex: 1;">
-              <small>Total Pendiente:</small><br/>
-              <strong style="color: #d35400; font-size: 1.2rem;">$${totalPendiente.toLocaleString('es-CL')}</strong>
-            </div>
-          </div>
-
-          <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
-            <thead>
-              <tr style="background: #f2f2f2; text-align: left;">
-                <th style="padding: 8px; border-bottom: 1px solid #ddd;">Cliente</th>
-                <th style="padding: 8px; border-bottom: 1px solid #ddd;">Cabaña</th>
-                <th style="padding: 8px; border-bottom: 1px solid #ddd;">Fechas</th>
-                <th style="padding: 8px; border-bottom: 1px solid #ddd;">Monto</th>
-                <th style="padding: 8px; border-bottom: 1px solid #ddd;">Estado Comision/Pago</th>
-              </tr>
-            </thead>
-            <tbody>
-      `;
-
-      if (refReservations.length === 0) {
-        html += `<tr><td colspan="5" style="padding: 8px; text-align: center; color: #999;">Sin reservas en este período.</td></tr>`;
-      } else {
-        refReservations.forEach(res => {
-          const cabin = cabins.find(c => c.id === res.cabinId);
-          const isPaid = res.referrerStatus === 'paid';
-          html += `
-            <tr>
-              <td style="padding: 8px; border-bottom: 1px solid #eee;">${res.clientName}</td>
-              <td style="padding: 8px; border-bottom: 1px solid #eee;">${cabin?.name || ''}</td>
-              <td style="padding: 8px; border-bottom: 1px solid #eee;">${res.startDate} al ${res.endDate}</td>
-              <td style="padding: 8px; border-bottom: 1px solid #eee;">$${Number(res.totalCost).toLocaleString('es-CL')}</td>
-              <td style="padding: 8px; border-bottom: 1px solid #eee; color: ${isPaid ? '#27ae60' : '#d35400'}; font-weight: bold;">
-                ${isPaid ? 'Cobrado' : 'Pendiente'}
-              </td>
-            </tr>
-          `;
-        });
-      }
-
-      html += `
-            </tbody>
-          </table>
-        </div>
-      `;
+    exportReferrersPdf({
+      referrers,
+      reservations: relevantReservations,
+      cabins,
+      monthName,
+      selectedMonth,
+      selectedYear,
+      referrerId
     });
-
-    element.innerHTML = html;
-
-    const opt = {
-      margin: 0.5,
-      filename: `Referentes_${referrerId ? 'Individual' : 'General'}_${selectedMonth}_${selectedYear}.pdf`,
-      image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { scale: 2 },
-      jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
-    };
-
-    html2pdf().set(opt).from(element).save();
   };
 
   const generateCSV = () => {
-    const headers = ["Referente", "Cliente", "Cabaña", "Fecha Inicio", "Fecha Fin", "Monto Total", "Estado"];
-    const rows = [];
-
-    referrers.forEach(ref => {
-      const refReservations = relevantReservations.filter(res => res.referrerId === ref.id);
-      refReservations.forEach(res => {
-        const cabin = cabins.find(c => c.id === res.cabinId);
-        rows.push([
-          `"${ref.name}"`,
-          `"${res.clientName}"`,
-          `"${cabin?.name || ''}"`,
-          `"${res.startDate}"`,
-          `"${res.endDate}"`,
-          res.totalCost,
-          res.referrerStatus === 'paid' ? 'Cobrado' : 'Pendiente'
-        ].join(','));
-      });
+    exportReferrersCsv({
+      referrers,
+      reservations: relevantReservations,
+      cabins,
+      selectedMonth,
+      selectedYear
     });
-
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Referentes_${selectedMonth}_${selectedYear}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
   return (

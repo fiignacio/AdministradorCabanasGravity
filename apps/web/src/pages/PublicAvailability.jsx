@@ -29,7 +29,8 @@ import {
   isHighSeason as isHighSeasonUtil,
   getHighSeasonText,
   getLowSeasonText,
-  calculateQuoteCabinCost
+  calculateQuoteCabinCost,
+  calculateReservationCost
 } from '@cabanas/shared';
 import { usePublicStore } from '../store/usePublicStore';
 import './PublicAvailability.css';
@@ -85,6 +86,7 @@ export default function PublicAvailability() {
   const headerInnerRef = useRef(null);
   const navListRef = useRef(null);
   const dialogRef = useRef(null);
+  const isSubmittingRef = useRef(false);
 
   // Modo de cotización
   const [dateMode, setDateMode] = useState('dates'); // 'dates' | 'season'
@@ -246,7 +248,8 @@ export default function PublicAvailability() {
   const eDate = parseISO(endDateStr);
   const nightsCalculated = Math.max(1, differenceInDays(eDate, sDate) || 1);
   const nights = dateMode === 'season' ? Math.max(1, Number(customNights)) : nightsCalculated;
-  const totalGuests = adults + childrenCount + babiesCount;
+  const payingGuests = adults + childrenCount;
+  const totalGuests = payingGuests + babiesCount;
 
   const carSDate = carRentalMode === 'stay' ? sDate : parseISO(carStartDateStr);
   const carEDate = carRentalMode === 'stay' ? eDate : parseISO(carEndDateStr);
@@ -289,14 +292,28 @@ export default function PublicAvailability() {
 
   const activeCabin = useMemo(() => {
     if (selectedCabinId === 'all') {
-      return availableCabins.find((c) => c.maxCapacity >= totalGuests) || availableCabins[0] || null;
+      return availableCabins.find((c) => Number(c.maxCapacity || 0) >= payingGuests) || null;
     }
     return cabins.find((c) => String(c.id) === String(selectedCabinId)) || null;
-  }, [selectedCabinId, availableCabins, cabins, totalGuests]);
+  }, [selectedCabinId, availableCabins, cabins, payingGuests]);
 
   const activeCabinIsAvailable = activeCabin ? isCabinAvailable(activeCabin.id) : false;
+  const activeCabinExceedsCapacity = Boolean(
+    activeCabin && payingGuests > Number(activeCabin.maxCapacity || 0)
+  );
 
   const cabinTotalCost = useMemo(() => {
+    if (dateMode === 'dates') {
+      return calculateReservationCost(
+        startDateStr,
+        endDateStr,
+        adults,
+        childrenCount,
+        prices,
+        seasonConfig,
+        discountConfig
+      );
+    }
     return calculateQuoteCabinCost({
       nights,
       adults,
@@ -305,7 +322,18 @@ export default function PublicAvailability() {
       prices,
       discountConfig
     });
-  }, [nights, adults, childrenCount, isHighSeason, prices, discountConfig]);
+  }, [
+    dateMode,
+    startDateStr,
+    endDateStr,
+    nights,
+    adults,
+    childrenCount,
+    isHighSeason,
+    prices,
+    seasonConfig,
+    discountConfig
+  ]);
 
   const activeCar = useMemo(() => {
     return cars.find((c) => String(c.id) === String(selectedCarId)) || null;
@@ -341,6 +369,11 @@ export default function PublicAvailability() {
   };
 
   const handleOpenRequestModal = () => {
+    if (dateMode === 'season') {
+      setDateMode('dates');
+      setLiveStatus('Selecciona tus fechas exactas de llegada y salida para solicitar la pre-reserva.');
+      return;
+    }
     setSubmitError('');
     setRequestSuccess(false);
     const dialog = dialogRef.current;
@@ -358,70 +391,105 @@ export default function PublicAvailability() {
 
   const handleConfirmRequest = async (e) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
     setSubmitError('');
+
+    if (dateMode !== 'dates') {
+      setSubmitError('Selecciona fechas exactas de llegada y salida para enviar tu solicitud.');
+      return;
+    }
+
+    if (!startDateStr || !endDateStr || startDateStr < today || endDateStr <= startDateStr) {
+      setSubmitError('Las fechas seleccionadas no son válidas. No se permiten fechas pasadas.');
+      return;
+    }
+
+    if (activeCar && selectedCarId !== 'none') {
+      if (
+        !carEffectiveStartStr ||
+        !carEffectiveEndStr ||
+        carEffectiveStartStr < today ||
+        carEffectiveEndStr <= carEffectiveStartStr
+      ) {
+        setSubmitError('Las fechas del vehículo deben ser vigentes y con devolución posterior al retiro.');
+        return;
+      }
+    }
+
+    if (!activeCabin || !activeCabinIsAvailable || activeCabinExceedsCapacity) {
+      setSubmitError('Selecciona una cabaña disponible con capacidad suficiente para tus huéspedes.');
+      return;
+    }
 
     if (!clientName.trim() || !reqClientPhone.trim()) {
       setSubmitError('Ingresa tu nombre y teléfono o WhatsApp para continuar.');
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
 
-    const summaryNotif = `SOLICITUD PENDIENTE: ${clientName.trim()} solicita ${activeCabin ? activeCabin.name : 'Alojamiento'} (${nights} noches, ${totalGuests} pax)${activeCar ? ' + ' + activeCar.name : ''} por $${grandTotal.toLocaleString('es-CL')}.`;
+    try {
+      const summaryNotif = `SOLICITUD PENDIENTE: ${clientName.trim()} solicita ${activeCabin ? activeCabin.name : 'Alojamiento'} (${nights} noches, ${totalGuests} pax)${activeCar ? ' + ' + activeCar.name : ''} por $${grandTotal.toLocaleString('es-CL')}.`;
 
-    const result = await submitBookingRequest({
-      cabinId: activeCabin ? String(activeCabin.id) : null,
-      clientName: clientName.trim(),
-      clientPhone: reqClientPhone.trim(),
-      startDate: startDateStr,
-      endDate: endDateStr,
-      adults: Number(adults),
-      childrenCount: Number(childrenCount),
-      babiesCount: Number(babiesCount),
-      totalCost: grandTotal,
-      depositAmount: deposit50,
-      notes: `Solicitud Web Pública | Email: ${reqEmail || 'N/I'} | Notas: ${reqNotes || 'Sin notas'}`,
-      carId: activeCar && selectedCarId !== 'none' ? String(activeCar.id) : null,
-      carStartDate: carEffectiveStartStr,
-      carEndDate: carEffectiveEndStr,
-      carTotalCost,
-      carDepositAmount: Math.round(carTotalCost * 0.5),
-      notificationTitle: 'Nueva Solicitud de Reserva Web',
-      notificationMessage: summaryNotif
-    });
+      const result = await submitBookingRequest({
+        cabinId: activeCabin ? String(activeCabin.id) : null,
+        clientName: clientName.trim(),
+        clientPhone: reqClientPhone.trim(),
+        startDate: startDateStr,
+        endDate: endDateStr,
+        adults: Number(adults),
+        childrenCount: Number(childrenCount),
+        babiesCount: Number(babiesCount),
+        totalCost: grandTotal,
+        depositAmount: deposit50,
+        notes: `Solicitud Web Pública | Email: ${reqEmail || 'N/I'} | Notas: ${reqNotes || 'Sin notas'}`,
+        carId: activeCar && selectedCarId !== 'none' ? String(activeCar.id) : null,
+        carStartDate: carEffectiveStartStr,
+        carEndDate: carEffectiveEndStr,
+        carTotalCost,
+        carDepositAmount: Math.round(carTotalCost * 0.5),
+        notificationTitle: 'Nueva Solicitud de Reserva Web',
+        notificationMessage: summaryNotif
+      });
 
-    setIsSubmitting(false);
+      if (!result.ok) {
+        setSubmitError(result.error || 'No pudimos registrar la solicitud. Intenta nuevamente.');
+        return;
+      }
 
-    if (!result.ok) {
-      setSubmitError(result.error || 'No pudimos registrar la solicitud. Intenta nuevamente.');
-      return;
+      const confirmedTotal = Number(result.data?.totalCost ?? grandTotal);
+      const confirmedDeposit = Number(result.data?.depositAmount ?? deposit50);
+
+      const waMsg = generatePublicRequestMessage({
+        clientName: clientName.trim(),
+        clientPhone: reqClientPhone.trim(),
+        cabinName: activeCabin ? activeCabin.name : 'Alojamiento',
+        startDate: format(sDate, 'dd/MM/yyyy'),
+        endDate: format(eDate, 'dd/MM/yyyy'),
+        nights,
+        adults,
+        childrenCount,
+        babiesCount,
+        carName: activeCar ? activeCar.name : null,
+        carDays,
+        grandTotal: confirmedTotal,
+        deposit50: confirmedDeposit,
+        notes: reqNotes,
+        businessName: brandName
+      });
+
+      const waUrl = generateWhatsAppLink(cleanPhoneDigits, waMsg);
+      if (waUrl) {
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+      }
+
+      setRequestSuccess(true);
+      setLiveStatus('Solicitud de pre-reserva registrada en estado pendiente.');
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
-
-    const waMsg = generatePublicRequestMessage({
-      clientName: clientName.trim(),
-      clientPhone: reqClientPhone.trim(),
-      cabinName: activeCabin ? activeCabin.name : 'Alojamiento',
-      startDate: format(sDate, 'dd/MM/yyyy'),
-      endDate: format(eDate, 'dd/MM/yyyy'),
-      nights,
-      adults,
-      childrenCount,
-      babiesCount,
-      carName: activeCar ? activeCar.name : null,
-      carDays,
-      grandTotal,
-      deposit50,
-      notes: reqNotes,
-      businessName: brandName
-    });
-
-    const waUrl = generateWhatsAppLink(cleanPhoneDigits, waMsg);
-    if (waUrl) {
-      window.open(waUrl, '_blank', 'noopener,noreferrer');
-    }
-
-    setRequestSuccess(true);
-    setLiveStatus('Solicitud de pre-reserva registrada en estado pendiente.');
   };
 
   return (
@@ -1294,18 +1362,47 @@ export default function PublicAvailability() {
                   className="btn-booking-submit"
                   onClick={handleOpenRequestModal}
                   disabled={
-                    !activeCabinIsAvailable ||
-                    (selectedCarId !== 'none' && !activeCarIsAvailable)
+                    dateMode === 'dates' &&
+                    (!activeCabinIsAvailable ||
+                      activeCabinExceedsCapacity ||
+                      (selectedCarId !== 'none' && !activeCarIsAvailable))
                   }
                 >
                   <Send size={18} aria-hidden="true" />
-                  <span>Solicitar pre-reserva</span>
+                  <span>
+                    {dateMode === 'season'
+                      ? 'Elegir fechas exactas para reservar'
+                      : 'Solicitar pre-reserva'}
+                  </span>
                 </button>
 
-                {!activeCabinIsAvailable && (
+                {dateMode === 'season' && (
+                  <p className="summary-warning" role="status">
+                    <Info size={15} aria-hidden="true" />
+                    <span>
+                      Modo estimativo: define fechas exactas de Check-In y Check-Out para registrar tu
+                      pre-reserva.
+                    </span>
+                  </p>
+                )}
+
+                {dateMode === 'dates' && activeCabinExceedsCapacity && (
                   <p className="summary-warning" role="status">
                     <AlertCircle size={15} aria-hidden="true" />
-                    <span>Selecciona fechas con disponibilidad para enviar tu solicitud.</span>
+                    <span>
+                      Esta cabaña admite hasta {activeCabin?.maxCapacity} huéspedes (adultos + niños).
+                      Ajusta la cantidad o selecciona otra cabaña.
+                    </span>
+                  </p>
+                )}
+
+                {dateMode === 'dates' && !activeCabinIsAvailable && !activeCabinExceedsCapacity && (
+                  <p className="summary-warning" role="status">
+                    <AlertCircle size={15} aria-hidden="true" />
+                    <span>
+                      No hay cabañas disponibles con capacidad para {payingGuests} huéspedes en esas
+                      fechas.
+                    </span>
                   </p>
                 )}
 
