@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   format, 
@@ -17,6 +17,7 @@ import { es } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { parseSafeDate, formatSafeDate } from '../utils/dateUtils';
+import { useTimelineScroll } from '../hooks/useTimelineScroll';
 import ReservationModal from '../components/ReservationModal';
 import './Calendar.css';
 
@@ -41,61 +42,13 @@ const Calendar = () => {
   const timelineEnd = endOfMonth(addMonths(currentDate, 1));
   const daysInMonth = eachDayOfInterval({ start: timelineStart, end: timelineEnd }); // Reutilizamos el nombre de la variable para no romper el resto del código
 
-  // Drag to Scroll State
-  const gridRef = useRef(null);
-  const [isPanning, setIsPanning] = useState(false);
-  const [startX, setStartX] = useState(0);
-  const [scrollLeft, setScrollLeft] = useState(0);
-
-  const handleWrapperMouseDown = (e) => {
-    if (!gridRef.current) return;
-    setIsPanning(true);
-    setStartX(e.pageX - gridRef.current.offsetLeft);
-    setScrollLeft(gridRef.current.scrollLeft);
-  };
-
-  const handleWrapperMouseMove = (e) => {
-    if (!isPanning) return;
-    e.preventDefault();
-    const x = e.pageX - gridRef.current.offsetLeft;
-    const walk = (x - startX) * 1.5;
-    gridRef.current.scrollLeft = scrollLeft - walk;
-  };
-
-  const handleWrapperMouseUpOrLeave = () => {
-    setIsPanning(false);
-  };
-
-  // Convertir Scroll Vertical (Rueda del Ratón) a Horizontal
-  useEffect(() => {
-    const handleWheel = (e) => {
-      if (gridRef.current && e.deltaY !== 0) {
-        e.preventDefault();
-        gridRef.current.scrollLeft += e.deltaY;
-      }
-    };
-    
-    const el = gridRef.current;
-    if (el) {
-      el.addEventListener('wheel', handleWheel, { passive: false });
-      return () => el.removeEventListener('wheel', handleWheel);
-    }
-  }, []);
-
-  // Auto-scroll al primer día del mes cuando cambia currentDate o se carga el componente
-  useEffect(() => {
-    if (gridRef.current) {
-      const firstDay = format(startOfMonth(currentDate), 'yyyy-MM-dd');
-      const element = document.getElementById(`day-header-${firstDay}`);
-      if (element) {
-        // Descontamos 220px del sticky header de las cabañas para que quede justo al borde visible
-        gridRef.current.scrollTo({
-          left: Math.max(0, element.offsetLeft - 220),
-          behavior: 'smooth'
-        });
-      }
-    }
-  }, [currentDate]);
+  const {
+    gridRef,
+    isPanning,
+    handleWrapperMouseDown,
+    handleWrapperMouseMove,
+    handleWrapperMouseUpOrLeave
+  } = useTimelineScroll(currentDate, 'day-header-');
 
   // Detener Swipe-to-Select si el ratón se levanta fuera
   useEffect(() => {
@@ -330,7 +283,7 @@ const Calendar = () => {
                     onDragOver={handleDragOver}
                     onDrop={(e) => handleDrop(e, cabin.id, day)}
                   >
-                    {dayReservations.map((res, index) => {
+                    {dayReservations.map((res) => {
                       const isBlock = res.status === 'blocked';
                       const isReferred = Boolean(res.referrerId && res.referrerId !== '' && res.referrerId !== 'none');
                       const resStart = startOfDay(parseSafeDate(res.startDate));

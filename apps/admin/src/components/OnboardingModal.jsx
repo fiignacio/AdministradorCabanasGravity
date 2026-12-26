@@ -1,23 +1,15 @@
 import { useState } from 'react';
 import { useStore } from '../store/useStore';
-import { Sparkles, Building2, UserCheck, Palette, CheckCircle2, ChevronRight, ChevronLeft, Plus, Trash2, Home } from 'lucide-react';
+import { Sparkles, Building2, Palette, CheckCircle2, ChevronRight, ChevronLeft, Plus, Trash2, Home } from 'lucide-react';
+import { THEME_PRESETS } from '../config/constants';
 import './OnboardingModal.css';
-
-const THEME_PRESETS = [
-  { id: 'green', name: 'Verde Bosque', color: '#2c4c3b' },
-  { id: 'blue', name: 'Azul Océano', color: '#1e3a8a' },
-  { id: 'terracotta', name: 'Terracota', color: '#d35400' },
-  { id: 'purple', name: 'Morado Elegante', color: '#6b21a8' },
-  { id: 'teal', name: 'Turquesa Marino', color: '#0d9488' },
-  { id: 'slate', name: 'Gris Grafito', color: '#334155' }
-];
 
 export default function OnboardingModal() {
   const { businessConfig, updateBusinessConfig, cabins, addCabin, updateCabin, deleteCabin } = useStore();
   const [step, setStep] = useState(1);
 
   // Form State
-  const [businessName, setBusinessName] = useState(businessConfig.businessName || 'Cabañas El Paraíso');
+  const [businessName, setBusinessName] = useState(businessConfig.businessName || 'Cabañas Manuara');
   const [administratorName, setAdministratorName] = useState(businessConfig.administratorName || 'Administrador General');
   const [contactPhone, setContactPhone] = useState(businessConfig.contactPhone || '');
   const [contactEmail, setContactEmail] = useState(businessConfig.contactEmail || '');
@@ -102,7 +94,7 @@ export default function OnboardingModal() {
             <span className="step-label">Cabañas</span>
           </div>
           <div className={`step-indicator ${step >= 3 ? 'active' : ''}`}>
-            '3'
+            3
             <span className="step-label">Apariencia</span>
           </div>
         </div>

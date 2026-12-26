@@ -31,7 +31,6 @@ function App() {
     const unsubscribe = initRealtimeSubscription();
 
     const handleOnline = () => {
-      console.log('Panel Admin en línea, procesando cola offline...');
       processOfflineQueue();
     };
     window.addEventListener('online', handleOnline);

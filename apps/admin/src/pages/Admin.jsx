@@ -1,20 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useStore } from '../store/useStore';
 import { Settings, Save, Building2, Palette, RefreshCw, Upload, Image as ImageIcon, Trash2, Plus, Edit2, X, Share2, Copy, ExternalLink, Check, Calendar, Sun, CloudSun, Tag, Percent, Users as UsersIcon } from 'lucide-react';
 import { MONTHS, getHighSeasonText, getLowSeasonText } from '../utils/pricing';
 import { getPublicSiteUrl } from '../config/publicUrl';
+import { THEME_PRESETS } from '../config/constants';
 import './Admin.css';
 
 const PUBLIC_SITE_URL = getPublicSiteUrl();
-
-const THEME_PRESETS = [
-  { id: 'green', name: 'Verde Bosque', color: '#2c4c3b' },
-  { id: 'blue', name: 'Azul Océano', color: '#1e3a8a' },
-  { id: 'terracotta', name: 'Terracota', color: '#d35400' },
-  { id: 'purple', name: 'Morado Elegante', color: '#6b21a8' },
-  { id: 'teal', name: 'Turquesa Marino', color: '#0d9488' },
-  { id: 'slate', name: 'Gris Grafito', color: '#334155' }
-];
+const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_LOGO_BYTES = 500 * 1024;
 
 const Admin = () => {
   const { 
@@ -36,102 +30,75 @@ const Admin = () => {
     setTimeout(() => setCopiedPublicLink(false), 2500);
   };
   
-  // Branding Form State
-  const [brandForm, setBrandForm] = useState({
+  // Draft overrides sobre el estado sincronizado del store (evita setState síncrono en useEffect)
+  const [brandDraft, setBrandDraft] = useState(null);
+  const [brandSaved, setBrandSaved] = useState(false);
+
+  const brandForm = {
     businessName: businessConfig.businessName || '',
     administratorName: businessConfig.administratorName || '',
     contactPhone: businessConfig.contactPhone || '',
     contactEmail: businessConfig.contactEmail || '',
-    primaryColor: businessConfig.primaryColor || '#2c4c3b',
-    logoUrl: businessConfig.logoUrl || ''
-  });
-  const [brandSaved, setBrandSaved] = useState(false);
+    primaryColor: businessConfig.primaryColor || '#8C5A32',
+    logoUrl: businessConfig.logoUrl || '',
+    ...(brandDraft || {})
+  };
+  const setBrandForm = (updater) => {
+    setBrandDraft((prev) => {
+      const current = { ...brandForm, ...(prev || {}) };
+      return typeof updater === 'function' ? updater(current) : updater;
+    });
+  };
 
-  // Prices Form State
-  const [pricesForm, setPricesForm] = useState({
+  const [pricesDraft, setPricesDraft] = useState(null);
+  const [priceSaved, setPriceSaved] = useState(false);
+  const pricesForm = {
     highSeasonAdult: prices.highSeasonAdult,
     lowSeasonAdult: prices.lowSeasonAdult,
-    child: prices.child
-  });
-  const [priceSaved, setPriceSaved] = useState(false);
+    child: prices.child,
+    ...(pricesDraft || {})
+  };
+  const setPricesForm = (next) => setPricesDraft(next);
 
-  // Season Config State
-  const [seasonForm, setSeasonForm] = useState({
+  const [seasonDraft, setSeasonDraft] = useState(null);
+  const seasonForm = {
     highSeasonMonths: seasonConfig?.highSeasonMonths || [11, 0, 1, 2, 3],
     highSeasonName: seasonConfig?.highSeasonName || 'Temporada Alta',
-    lowSeasonName: seasonConfig?.lowSeasonName || 'Temporada Baja'
-  });
+    lowSeasonName: seasonConfig?.lowSeasonName || 'Temporada Baja',
+    ...(seasonDraft || {})
+  };
 
   const toggleHighSeasonMonth = (monthId) => {
-    setSeasonForm(prev => {
-      const current = prev.highSeasonMonths || [];
+    setSeasonDraft((prev) => {
+      const current = prev?.highSeasonMonths || seasonForm.highSeasonMonths || [];
       const updated = current.includes(monthId)
-        ? current.filter(m => m !== monthId)
+        ? current.filter((m) => m !== monthId)
         : [...current, monthId];
-      return { ...prev, highSeasonMonths: updated };
+      return { ...seasonForm, ...(prev || {}), highSeasonMonths: updated };
     });
     setPriceSaved(false);
   };
 
-
-  // Discount Config State
-  const [discountForm, setDiscountForm] = useState({
+  const [discountDraft, setDiscountDraft] = useState(null);
+  const [discountSaved, setDiscountSaved] = useState(false);
+  const discountForm = {
     enableGroupDiscount: discountConfig?.enableGroupDiscount ?? true,
     groupMinGuests: discountConfig?.groupMinGuests || 10,
     groupRatePerAdult: discountConfig?.groupRatePerAdult || 25000,
-    
     enableDurationDiscount: discountConfig?.enableDurationDiscount ?? false,
     durationMinNights: discountConfig?.durationMinNights || 7,
-    durationDiscountPercent: discountConfig?.durationDiscountPercent || 10
-  });
-  const [discountSaved, setDiscountSaved] = useState(false);
-
-  // Mantener formularios sincronizados cuando llegan cambios desde Supabase (app_settings)
-  useEffect(() => {
-    setBrandForm({
-      businessName: businessConfig.businessName || '',
-      administratorName: businessConfig.administratorName || '',
-      contactPhone: businessConfig.contactPhone || '',
-      contactEmail: businessConfig.contactEmail || '',
-      primaryColor: businessConfig.primaryColor || '#8C5A32',
-      logoUrl: businessConfig.logoUrl || ''
-    });
-  }, [businessConfig]);
-
-  useEffect(() => {
-    setPricesForm({
-      highSeasonAdult: prices.highSeasonAdult,
-      lowSeasonAdult: prices.lowSeasonAdult,
-      child: prices.child
-    });
-  }, [prices]);
-
-  useEffect(() => {
-    setSeasonForm({
-      highSeasonMonths: seasonConfig?.highSeasonMonths || [11, 0, 1, 2, 3],
-      highSeasonName: seasonConfig?.highSeasonName || 'Temporada Alta',
-      lowSeasonName: seasonConfig?.lowSeasonName || 'Temporada Baja'
-    });
-  }, [seasonConfig]);
-
-  useEffect(() => {
-    setDiscountForm({
-      enableGroupDiscount: discountConfig?.enableGroupDiscount ?? true,
-      groupMinGuests: discountConfig?.groupMinGuests || 10,
-      groupRatePerAdult: discountConfig?.groupRatePerAdult || 25000,
-      enableDurationDiscount: discountConfig?.enableDurationDiscount ?? false,
-      durationMinNights: discountConfig?.durationMinNights || 7,
-      durationDiscountPercent: discountConfig?.durationDiscountPercent || 10
-    });
-  }, [discountConfig]);
+    durationDiscountPercent: discountConfig?.durationDiscountPercent || 10,
+    ...(discountDraft || {})
+  };
+  const setDiscountForm = (next) => setDiscountDraft(next);
 
   const handleSaveDiscounts = (e) => {
     e.preventDefault();
     updateDiscountConfig(discountForm);
+    setDiscountDraft(null);
     setDiscountSaved(true);
     setTimeout(() => setDiscountSaved(false), 3000);
   };
-
 
   // Cabin Form State
   const [isCabinModalOpen, setIsCabinModalOpen] = useState(false);
@@ -141,20 +108,27 @@ const Admin = () => {
   const handleBrandSubmit = (e) => {
     e.preventDefault();
     updateBusinessConfig(brandForm);
+    setBrandDraft(null);
     setBrandSaved(true);
     setTimeout(() => setBrandSaved(false), 3000);
   };
 
   const handleLogoUpload = (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      alert('La imagen del logo no debe superar los 2MB');
+    if (!ALLOWED_LOGO_TYPES.includes(file.type)) {
+      alert('Solo se permiten imágenes PNG, JPG o WebP (SVG deshabilitado por seguridad).');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      alert('La imagen del logo no debe superar los 500 KB.');
+      e.target.value = '';
       return;
     }
     const reader = new FileReader();
     reader.onloadend = () => {
-      setBrandForm(prev => ({ ...prev, logoUrl: reader.result }));
+      setBrandForm((prev) => ({ ...prev, logoUrl: reader.result }));
     };
     reader.readAsDataURL(file);
   };
@@ -168,6 +142,8 @@ const Admin = () => {
     e.preventDefault();
     updatePrices(pricesForm);
     updateSeasonConfig(seasonForm);
+    setPricesDraft(null);
+    setSeasonDraft(null);
     setPriceSaved(true);
     setTimeout(() => setPriceSaved(false), 3000);
   };
@@ -237,8 +213,8 @@ const Admin = () => {
                   </div>
                 ) : (
                   <label className="btn btn-secondary" style={{ cursor: 'pointer', fontSize: '0.88rem' }}>
-                    <Upload size={16} /> Subir Imagen del Logo (PNG, JPG, SVG)
-                    <input type="file" accept="image/*" onChange={handleLogoUpload} style={{ display: 'none' }} />
+                    <Upload size={16} /> Subir Imagen del Logo (PNG, JPG, WebP máx. 500 KB)
+                    <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} style={{ display: 'none' }} />
                   </label>
                 )}
               </div>

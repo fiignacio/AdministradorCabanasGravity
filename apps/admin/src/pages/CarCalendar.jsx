@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   format, 
@@ -16,6 +16,7 @@ import {
 import { es } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight, Plus, X, MessageCircle } from 'lucide-react';
 import { useStore } from '../store/useStore';
+import { useTimelineScroll } from '../hooks/useTimelineScroll';
 import WhatsAppModal from '../components/WhatsAppModal';
 import { parseSafeDate, formatSafeDate, getNextDayStr } from '../utils/dateUtils';
 import './Calendar.css';
@@ -26,7 +27,7 @@ const CarCalendar = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [waModalOpen, setWaModalOpen] = useState(false);
   const [waReservation, setWaReservation] = useState(null);
-  const [calculatedCost, setCalculatedCost] = useState(0);
+  const [manualTotalCost, setManualTotalCost] = useState(null);
   
   const [isTextCollapsed, setIsTextCollapsed] = useState(window.innerWidth < 768);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(window.innerWidth < 768);
@@ -34,7 +35,7 @@ const CarCalendar = () => {
   const { cars, carReservations, addCarReservation, updateCarReservation } = useStore();
   
   const [resForm, setResForm] = useState({
-    clientName: '', clientPhone: '', carId: cars[0]?.id || '', startDate: '', endDate: '', status: 'confirmed', totalCost: 0
+    clientName: '', clientPhone: '', carId: cars[0]?.id || '', startDate: '', endDate: '', status: 'confirmed'
   });
 
   // Swipe-to-Select (Drag to Create) State
@@ -47,61 +48,17 @@ const CarCalendar = () => {
   const timelineEnd = endOfMonth(addMonths(currentDate, 1));
   const daysInMonth = eachDayOfInterval({ start: timelineStart, end: timelineEnd });
 
-  // Drag to Scroll State
-  const gridRef = useRef(null);
   const isSubmittingRef = useRef(false);
-  const [isPanning, setIsPanning] = useState(false);
-  const [startX, setStartX] = useState(0);
-  const [scrollLeft, setScrollLeft] = useState(0);
+  const popoverTimeoutRef = useRef(null);
+  const {
+    gridRef,
+    isPanning,
+    handleWrapperMouseDown,
+    handleWrapperMouseMove,
+    handleWrapperMouseUpOrLeave
+  } = useTimelineScroll(currentDate, 'car-day-header-');
 
-  const handleWrapperMouseDown = (e) => {
-    if (!gridRef.current) return;
-    setIsPanning(true);
-    setStartX(e.pageX - gridRef.current.offsetLeft);
-    setScrollLeft(gridRef.current.scrollLeft);
-  };
-
-  const handleWrapperMouseMove = (e) => {
-    if (!isPanning) return;
-    e.preventDefault();
-    const x = e.pageX - gridRef.current.offsetLeft;
-    const walk = (x - startX) * 1.5;
-    gridRef.current.scrollLeft = scrollLeft - walk;
-  };
-
-  const handleWrapperMouseUpOrLeave = () => {
-    setIsPanning(false);
-  };
-
-  // Convertir Scroll Vertical (Rueda del Ratón) a Horizontal
-  useEffect(() => {
-    const handleWheel = (e) => {
-      if (gridRef.current && e.deltaY !== 0) {
-        e.preventDefault();
-        gridRef.current.scrollLeft += e.deltaY;
-      }
-    };
-    
-    const el = gridRef.current;
-    if (el) {
-      el.addEventListener('wheel', handleWheel, { passive: false });
-      return () => el.removeEventListener('wheel', handleWheel);
-    }
-  }, []);
-
-  // Auto-scroll al primer día del mes cuando cambia currentDate o se carga el componente
-  useEffect(() => {
-    if (gridRef.current) {
-      const firstDay = format(startOfMonth(currentDate), 'yyyy-MM-dd');
-      const element = document.getElementById(`car-day-header-${firstDay}`);
-      if (element) {
-        gridRef.current.scrollTo({
-          left: Math.max(0, element.offsetLeft - 220),
-          behavior: 'smooth'
-        });
-      }
-    }
-  }, [currentDate]);
+  useEffect(() => () => clearTimeout(popoverTimeoutRef.current), []);
 
   // Detener Swipe-to-Select si el ratón se levanta fuera
   useEffect(() => {
@@ -116,11 +73,12 @@ const CarCalendar = () => {
 
         const effectiveEnd = isSameDay(start, end) ? addDays(start, 1) : end;
 
+        setManualTotalCost(null);
         setResForm({
           clientName: '', clientPhone: '', carId: dragCreate.carId, 
           startDate: formatSafeDate(start, 'yyyy-MM-dd'), 
           endDate: formatSafeDate(effectiveEnd, 'yyyy-MM-dd'), 
-          status: 'confirmed', totalCost: 0
+          status: 'confirmed'
         });
         setIsModalOpen(true);
         setDragCreate({ active: false, carId: null, startDay: null, endDay: null });
@@ -131,32 +89,22 @@ const CarCalendar = () => {
     return () => window.removeEventListener('mouseup', handleGlobalMouseUp);
   }, [dragCreate]);
 
-  // Auto-calcular costo preservando precio manual si fue modificado
-  useEffect(() => {
-    if (!resForm.carId || !resForm.startDate || !resForm.endDate) return;
-    
+  const calculatedCost = useMemo(() => {
+    if (!resForm.carId || !resForm.startDate || !resForm.endDate) return 0;
     const start = parseSafeDate(resForm.startDate);
     const end = parseSafeDate(resForm.endDate);
-    
-    if (start > end) return;
-    
-    const diffTime = Math.abs(end - start);
-    const days = Math.max(1, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
-    
-    const car = cars.find(c => c.id === resForm.carId);
-    if (!car) return;
-
-    let rate = car.dailyRate;
-    if (car.promoThresholdDays > 0 && days >= car.promoThresholdDays) {
-      rate = car.promoDailyRate;
-    }
-    
-    const suggested = rate * days;
-    if (resForm.totalCost === 0 || resForm.totalCost === calculatedCost) {
-      setResForm(prev => ({ ...prev, totalCost: suggested }));
-    }
-    setCalculatedCost(suggested);
+    if (start >= end) return 0;
+    const days = Math.max(1, differenceInCalendarDays(end, start));
+    const car = cars.find((c) => c.id === resForm.carId);
+    if (!car) return 0;
+    const rate =
+      car.promoThresholdDays > 0 && days >= car.promoThresholdDays && car.promoDailyRate > 0
+        ? car.promoDailyRate
+        : car.dailyRate;
+    return rate * days;
   }, [resForm.carId, resForm.startDate, resForm.endDate, cars]);
+
+  const effectiveTotalCost = manualTotalCost !== null ? manualTotalCost : calculatedCost;
 
   const getReservationsForDay = (carId, day) => {
     return carReservations.filter(res => {
@@ -212,7 +160,7 @@ const CarCalendar = () => {
 
     isSubmittingRef.current = true;
     try {
-      addCarReservation(resForm);
+      addCarReservation({ ...resForm, totalCost: effectiveTotalCost });
       setIsModalOpen(false);
     } finally {
       isSubmittingRef.current = false;
@@ -303,8 +251,9 @@ const CarCalendar = () => {
             </button>
           </div>
           <button className="btn btn-primary btn-sm" onClick={() => {
+            setManualTotalCost(null);
             setResForm({
-              clientName: '', clientPhone: '', carId: cars[0]?.id || '', startDate: '', endDate: '', status: 'confirmed', totalCost: 0
+              clientName: '', clientPhone: '', carId: cars[0]?.id || '', startDate: '', endDate: '', status: 'confirmed'
             });
             setIsModalOpen(true);
           }}>
@@ -397,7 +346,7 @@ const CarCalendar = () => {
                     onDragOver={handleDragOver}
                     onDrop={(e) => handleDrop(e, car.id, day)}
                   >
-                    {dayReservations.map((res, index) => {
+                    {dayReservations.map((res) => {
                       const isBlock = res.status === 'blocked';
                       const resStart = startOfDay(parseSafeDate(res.startDate));
                       const resEnd = startOfDay(parseSafeDate(res.endDate));
@@ -439,12 +388,12 @@ const CarCalendar = () => {
                           onDragStart={(e) => handleDragStart(e, res.id)}
                           onMouseEnter={(e) => {
                             if (dragCreate.active) return;
-                            clearTimeout(window.popoverTimeout);
+                            clearTimeout(popoverTimeoutRef.current);
                             const rect = e.currentTarget.getBoundingClientRect();
                             setPopover({ visible: true, res, x: e.clientX, y: rect.top - 10 });
                           }}
                           onMouseLeave={() => {
-                            window.popoverTimeout = setTimeout(() => setPopover({ visible: false, res: null, x: 0, y: 0 }), 150);
+                            popoverTimeoutRef.current = setTimeout(() => setPopover({ visible: false, res: null, x: 0, y: 0 }), 150);
                           }}
                         >
                           {isStart && !isBlock && (
@@ -485,8 +434,8 @@ const CarCalendar = () => {
             pointerEvents: 'auto',
             boxShadow: '0 10px 25px rgba(0,0,0,0.2)'
           }}
-          onMouseEnter={() => { clearTimeout(window.popoverTimeout); setPopover(prev => ({ ...prev, visible: true })) }}
-          onMouseLeave={() => { window.popoverTimeout = setTimeout(() => setPopover({ visible: false, res: null, x: 0, y: 0 }), 150) }}
+          onMouseEnter={() => { clearTimeout(popoverTimeoutRef.current); setPopover(prev => ({ ...prev, visible: true })); }}
+          onMouseLeave={() => { popoverTimeoutRef.current = setTimeout(() => setPopover({ visible: false, res: null, x: 0, y: 0 }), 150); }}
         >
           <div style={{ fontWeight: 'bold', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem', marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span>{popover.res.clientName}</span>
@@ -589,17 +538,17 @@ const CarCalendar = () => {
 
               <div className="form-group">
                 <label className="form-label">Precio Total Negociado ($)</label>
-                <input type="number" className="form-input" required value={resForm.totalCost} onChange={e => setResForm({...resForm, totalCost: Number(e.target.value)})} />
+                <input type="number" className="form-input" required value={effectiveTotalCost} onChange={e => setManualTotalCost(Number(e.target.value))} />
                 
                 {resForm.carId && resForm.startDate && resForm.endDate && (() => {
                   const s = parseSafeDate(resForm.startDate);
                   const e = parseSafeDate(resForm.endDate);
-                  if (s > e) return null;
-                  const d = Math.max(1, Math.ceil(Math.abs(e - s) / (1000 * 60 * 60 * 24)));
+                  if (s >= e) return null;
+                  const d = Math.max(1, differenceInCalendarDays(e, s));
                   const c = cars.find(car => car.id === resForm.carId);
                   if (!c) return null;
-                  const isPromo = c.promoThresholdDays > 0 && d >= c.promoThresholdDays;
-                  const isCustom = resForm.totalCost !== calculatedCost && calculatedCost > 0;
+                  const isPromo = c.promoThresholdDays > 0 && d >= c.promoThresholdDays && c.promoDailyRate > 0;
+                  const isCustom = effectiveTotalCost !== calculatedCost && calculatedCost > 0;
                   return (
                     <small style={{ color: 'var(--text-secondary)', display: 'block', marginTop: '0.35rem' }}>
                       Cálculo de lista: {d} días x ${isPromo ? c.promoDailyRate.toLocaleString('es-CL') : c.dailyRate.toLocaleString('es-CL')} = ${calculatedCost.toLocaleString('es-CL')}
@@ -607,7 +556,7 @@ const CarCalendar = () => {
                       {isCustom && (
                         <div style={{ marginTop: '4px', color: 'var(--success)', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span>🏷️ Tarifa manual / descuento activo</span>
-                          <button type="button" onClick={() => setResForm({...resForm, totalCost: calculatedCost})} className="btn btn-sm btn-secondary" style={{ padding: '2px 8px', fontSize: '0.75rem' }}>
+                          <button type="button" onClick={() => setManualTotalCost(null)} className="btn btn-sm btn-secondary" style={{ padding: '2px 8px', fontSize: '0.75rem' }}>
                             Usar tarifa de lista
                           </button>
                         </div>
