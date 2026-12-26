@@ -20,7 +20,7 @@ function App() {
       document.documentElement.style.setProperty('--primary-color', businessConfig.primaryColor);
     }
     if (businessConfig?.businessName) {
-      document.title = `${businessConfig.businessName} | Alojamiento & Rent a Car en Rapa Nui`;
+      document.title = `${businessConfig.businessName} | Alojamiento en Rapa Nui`;
     }
   }, [businessConfig?.primaryColor, businessConfig?.businessName]);
 

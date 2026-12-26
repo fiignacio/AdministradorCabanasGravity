@@ -37,12 +37,6 @@ const setupPublicSupabaseMocks = async (page, onRpcCall) => {
   await page.route(`${MOCK_SUPABASE}/rest/v1/cabins*`, async (route) => {
     await route.fulfill({ json: MOCK_CABINS });
   });
-  await page.route(`${MOCK_SUPABASE}/rest/v1/cars*`, async (route) => {
-    await route.fulfill({ json: [] });
-  });
-  await page.route(`${MOCK_SUPABASE}/rest/v1/tours*`, async (route) => {
-    await route.fulfill({ json: [] });
-  });
   await page.route(`${MOCK_SUPABASE}/rest/v1/availability_slots*`, async (route) => {
     await route.fulfill({ json: [] });
   });
@@ -53,7 +47,6 @@ const setupPublicSupabaseMocks = async (page, onRpcCall) => {
     await route.fulfill({
       json: {
         cabinReservationId: 'web-test-001',
-        carReservationId: null,
         notificationId: 'notif-test-001',
         status: 'pending',
         totalCost: body.p_total_cost,
@@ -64,11 +57,15 @@ const setupPublicSupabaseMocks = async (page, onRpcCall) => {
 };
 
 test.describe('Portal Público Cabañas Manuara (Aislado)', () => {
-  test('bloquea fechas pasadas, impide reservar en modo estimado y calcula cruce de temporada noche a noche', async ({ page }) => {
+  test('bloquea fechas pasadas, impide reservar en modo estimado, calcula cruce de temporada y no muestra vehículos ni tours', async ({ page }) => {
     const rpcPayloads = [];
     await setupPublicSupabaseMocks(page, (body) => rpcPayloads.push(body));
 
     await page.goto('http://localhost:5173/disponibilidad');
+
+    // Verificar ausencia de secciones de vehículos o tours
+    await expect(page.getByText(/Arriendo de vehículo/i)).toHaveCount(0);
+    await expect(page.getByText(/Vehículos y Tours/i)).toHaveCount(0);
 
     // 1. Verificar min={today} en fecha de llegada (Regla #2 de negocio)
     const checkInInput = page.locator('#stay-checkin');
@@ -82,12 +79,12 @@ test.describe('Portal Público Cabañas Manuara (Aislado)', () => {
     await seasonCta.click();
     await expect(page.locator('#stay-checkin')).toBeVisible();
 
-    // 3. Probar cruce de temporada (30 Nov 2027 -> 02 Dic 2027: 1 noche baja $30k + 1 noche alta $35k x 2 adultos = $130.000)
+    // 3. Probar cruce de temporada (30 Nov 2027 -> 02 Dic 2027: $130.000)
     await page.locator('#stay-checkin').fill('2027-11-30');
     await page.locator('#stay-checkout').fill('2027-12-02');
     await expect(page.locator('.summary-amount')).toContainText('$130.000');
 
-    // 4. Enviar pre-reserva con doble clic rápido y validar que solo se dispara 1 RPC con estado pendiente
+    // 4. Enviar pre-reserva con doble clic rápido y validar 1 sola RPC sin campos de vehículo
     await page.getByRole('button', { name: /Solicitar pre-reserva/i }).click();
     await page.locator('#req-name').fill('Camila Rapa');
     await page.locator('#req-phone').fill('+56 9 1234 5678');
@@ -101,5 +98,6 @@ test.describe('Portal Público Cabañas Manuara (Aislado)', () => {
     expect(rpcPayloads[0].p_start_date).toBe('2027-11-30');
     expect(rpcPayloads[0].p_end_date).toBe('2027-12-02');
     expect(rpcPayloads[0].p_total_cost).toBe(130000);
+    expect(rpcPayloads[0].p_car_id).toBeUndefined();
   });
 });

@@ -592,95 +592,7 @@
 }
 
 /* ============================================================================
-   5. MOVILIDAD Y TOURS (CATÁLOGO REAL EN FORMATO LEDGER)
-   ============================================================================ */
-
-.mobility-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(1.5rem, 4vw, 3rem);
-}
-
-.mobility-block {
-  background: var(--surface-card);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-md);
-  padding: clamp(1.25rem, 3vw, 1.85rem);
-}
-
-.mobility-block-head {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  color: var(--accent-primary);
-  margin-block-end: 0.5rem;
-}
-
-.mobility-block-head h3 {
-  font-size: 1.2rem;
-}
-
-.mobility-intro {
-  font-size: 0.92rem;
-  color: var(--ink-secondary);
-  margin-block-end: 1.25rem;
-}
-
-.catalog-ledger {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-block-start: 1px solid var(--line-subtle);
-}
-
-.catalog-ledger-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
-  padding-block: 0.85rem;
-  border-block-end: 1px solid var(--line-subtle);
-}
-
-.catalog-ledger-row strong {
-  display: block;
-  font-size: 0.95rem;
-  color: var(--ink-primary);
-}
-
-.catalog-sub {
-  display: block;
-  font-size: 0.82rem;
-  color: var(--ink-secondary);
-  margin-block-start: 0.15rem;
-}
-
-.catalog-price-col {
-  text-align: end;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.catalog-price {
-  font-weight: 700;
-  font-size: 0.98rem;
-  color: var(--ink-primary);
-}
-
-.catalog-unit {
-  display: block;
-  font-size: 0.74rem;
-  color: var(--ink-secondary);
-}
-
-.mobility-empty,
-.tour-editorial-note p {
-  font-size: 0.9rem;
-  color: var(--ink-secondary);
-}
-
-/* ============================================================================
-   6. MOTOR DE DISPONIBILIDAD Y COTIZACIÓN (MESA DE RESERVA)
+   5. MOTOR DE DISPONIBILIDAD Y COTIZACIÓN (MESA DE RESERVA)
    ============================================================================ */
 
 .booking-desk {
@@ -819,15 +731,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pax-fieldset,
-.radio-group {
+.pax-fieldset {
   border: 0;
   margin: 0;
   padding: 0;
 }
 
-.pax-fieldset legend,
-.radio-group legend {
+.pax-fieldset legend {
   margin-block-end: 0.45rem;
 }
 
@@ -936,38 +846,6 @@
   background: var(--danger-soft);
   border-color: var(--danger);
   color: #7A1B1B;
-}
-
-.car-dates-box {
-  margin-block-start: 0.65rem;
-  padding: 1rem;
-  border-radius: var(--radius-sm);
-  background: var(--surface-ground);
-  border: 1px solid var(--line-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-}
-
-.radio-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.25rem;
-}
-
-.radio-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-block-size: 2rem;
-  font-size: 0.88rem;
-  cursor: pointer;
-}
-
-.radio-option input {
-  accent-color: var(--accent-primary);
-  inline-size: 1.05rem;
-  block-size: 1.05rem;
 }
 
 .inline-error {
@@ -1558,7 +1436,6 @@
 
 @media (max-width: 960px) {
   .editorial-split,
-  .mobility-columns,
   .booking-desk,
   .location-split,
   .faq-split,
@@ -1589,25 +1466,10 @@
     justify-content: space-between;
     padding: 0.6rem 0.85rem;
   }
-
-  .catalog-ledger-row {
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-
-  .catalog-price-col {
-    text-align: start;
-  }
-
-  .catalog-unit {
-    display: inline;
-    margin-inline-start: 0.25rem;
-  }
 }
 
 @media (forced-colors: active) {
   .cabin-editorial-card,
-  .mobility-block,
   .booking-controls-panel,
   .summary-card,
   .booking-dialog,

@@ -105,7 +105,6 @@ export default function SiteHeader({ brandName, brandLogo, copiedLink, onCopyLin
 
           <ul id={navMenuId} ref={navListRef} className="site-nav-list" {...{ popover: 'auto' }}>
             <li><a href="#cabanas" onClick={closeMobileMenuIfOpen}>Cabañas</a></li>
-            <li><a href="#movilidad" onClick={closeMobileMenuIfOpen}>Vehículos y Tours</a></li>
             <li><a href="#ubicacion" onClick={closeMobileMenuIfOpen}>Ubicación</a></li>
             <li><a href="#preguntas" onClick={closeMobileMenuIfOpen}>Preguntas</a></li>
             <li><a href="#contacto" onClick={closeMobileMenuIfOpen}>Contacto</a></li>

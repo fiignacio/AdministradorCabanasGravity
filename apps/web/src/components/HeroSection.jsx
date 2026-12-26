@@ -23,7 +23,7 @@ export default function HeroSection() {
             Tu refugio tranquilo en el corazón de Rapa Nui
           </h1>
           <p className="hero-lead">
-            Cabañas independientes completamente equipadas y arriendo de vehículos en el mismo recinto, con recepción y traslado gratuito desde el Aeropuerto Mataveri.
+            Cabañas independientes completamente equipadas en un entorno tranquilo de Hanga Roa, con recepción y traslado gratuito desde el Aeropuerto Mataveri.
           </p>
 
           <div className="hero-cta-group">
@@ -48,8 +48,8 @@ export default function HeroSection() {
             <dd>Cocina equipada, terraza y WiFi</dd>
           </div>
           <div className="hero-fact">
-            <dt>Movilidad</dt>
-            <dd>Vehículos y guías locales</dd>
+            <dt>Ubicación</dt>
+            <dd>Hanga Roa, a 3 min del aeropuerto</dd>
           </div>
           <div className="hero-fact">
             <dt>Atención directa</dt>

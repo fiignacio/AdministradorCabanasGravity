@@ -1,31 +1,20 @@
 import { useState, useMemo } from 'react';
 import { X, MessageCircle, RefreshCw } from 'lucide-react';
-import {
-  generateWhatsAppLink,
-  generateCabinMessage,
-  generateCarMessage,
-  generateTourMessage
-} from '../utils/whatsapp';
+import { generateWhatsAppLink, generateCabinMessage } from '../utils/whatsapp';
 import { useStore } from '../store/useStore';
 
-const WhatsAppModal = ({ isOpen, onClose, reservation, type, contextName }) => {
+const WhatsAppModal = ({ isOpen, onClose, reservation, contextName }) => {
   const { businessConfig } = useStore();
   const [template, setTemplate] = useState('confirmation');
   const [customDraft, setCustomDraft] = useState({ key: '', text: null });
 
   const bName = businessConfig?.businessName || 'Cabañas Manuara';
-  const draftKey = `${reservation?.id || ''}:${type}:${template}:${contextName || ''}`;
+  const draftKey = `${reservation?.id || ''}:${template}:${contextName || ''}`;
 
   const defaultMessage = useMemo(() => {
     if (!reservation) return '';
-    if (type === 'tour') {
-      return generateTourMessage(reservation, contextName, template, bName);
-    }
-    if (type === 'cabin') {
-      return generateCabinMessage(reservation, contextName, template, bName);
-    }
-    return generateCarMessage(reservation, contextName, template, bName);
-  }, [reservation, type, contextName, template, bName]);
+    return generateCabinMessage(reservation, contextName, template, bName);
+  }, [reservation, contextName, template, bName]);
 
   if (!isOpen || !reservation) return null;
 
@@ -76,27 +65,10 @@ const WhatsAppModal = ({ isOpen, onClose, reservation, type, contextName }) => {
               setCustomDraft({ key: '', text: null });
             }}
           >
-            {type === 'tour' ? (
-              <>
-                <option value="confirmation">Confirmación de Reserva de Tour</option>
-                <option value="reminder">🔔 Recordatorio de Próximo Tour (Fecha, Hora &amp; Recomendaciones)</option>
-                <option value="payment">💰 Cobro de Saldo Pendiente</option>
-              </>
-            ) : type === 'cabin' ? (
-              <>
-                <option value="confirmation">🏡 Confirmación de Estadía en Cabaña</option>
-                <option value="checkin">✈️ Recordatorio de Check-In y Traslado</option>
-                <option value="checkout">🏁 Recordatorio de Check-Out</option>
-                <option value="payment">💰 Cobro de Saldo Pendiente</option>
-              </>
-            ) : (
-              <>
-                <option value="confirmation">Confirmación de Arriendo de Vehículo</option>
-                <option value="checkin">🚗 Recordatorio de Retiro / Entrega de Vehículo</option>
-                <option value="checkout">🏁 Recordatorio de Devolución de Vehículo</option>
-                <option value="payment">💰 Cobro de Saldo Pendiente</option>
-              </>
-            )}
+            <option value="confirmation">🏡 Confirmación de Estadía en Cabaña</option>
+            <option value="checkin">✈️ Recordatorio de Check-In y Traslado</option>
+            <option value="checkout">🏁 Recordatorio de Check-Out</option>
+            <option value="payment">💰 Cobro de Saldo Pendiente</option>
           </select>
         </div>
 

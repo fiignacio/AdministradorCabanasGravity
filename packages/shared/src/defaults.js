@@ -35,14 +35,3 @@ export const DEFAULT_CABINS = [
   { id: '3', name: 'Cabaña Mediana 1', type: 'medium', maxCapacity: 4, color: '#B8860B', owner: 'Dueño 2' },
   { id: '4', name: 'Cabaña Mediana 2', type: 'medium', maxCapacity: 4, color: '#CD853F', owner: 'Dueño 2' }
 ];
-
-export const DEFAULT_CARS = [
-  { id: 'c1', name: 'Suzuki Jimny', plate: 'AB-CD-12', dailyRate: 45000, color: '#27ae60', isActive: true, promoThresholdDays: 3, promoDailyRate: 40000 },
-  { id: 'c2', name: 'Nissan X-Trail', plate: 'XY-ZA-99', dailyRate: 65000, color: '#2980b9', isActive: true, promoThresholdDays: 0, promoDailyRate: 0 }
-];
-
-export const DEFAULT_TOURS = [
-  { id: 't1', name: 'Tour Rapa Nui Completo', description: 'Recorrido histórico y cultural por los sitios sagrados', price: 65000, duration: '1 Día completo', maxCapacity: 12, color: '#8e44ad', isActive: true },
-  { id: 't2', name: 'Tour Snorkel & Submarino', description: 'Exploración marina y arrecifes de coral en aguas cristalinas', price: 45000, duration: '3 Horas', maxCapacity: 8, color: '#16a085', isActive: true },
-  { id: 't3', name: 'Tour Trekking Atardecer', description: 'Caminata guiada al volcán y mirador panorámico', price: 35000, duration: '4 Horas', maxCapacity: 15, color: '#e67e22', isActive: true }
-];

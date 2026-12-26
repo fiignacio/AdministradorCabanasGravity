@@ -97,16 +97,12 @@ const setupAdminSupabaseMocks = async (page, patchCalls) => {
     }
     await route.fulfill({ json: MOCK_RESERVATIONS });
   });
-  await page.route(`${MOCK_SUPABASE}/rest/v1/cars*`, async (route) => route.fulfill({ json: [] }));
-  await page.route(`${MOCK_SUPABASE}/rest/v1/car_reservations*`, async (route) => route.fulfill({ json: [] }));
-  await page.route(`${MOCK_SUPABASE}/rest/v1/tours*`, async (route) => route.fulfill({ json: [] }));
-  await page.route(`${MOCK_SUPABASE}/rest/v1/tour_reservations*`, async (route) => route.fulfill({ json: [] }));
   await page.route(`${MOCK_SUPABASE}/rest/v1/referrers*`, async (route) => route.fulfill({ json: MOCK_REFERRERS }));
   await page.route(`${MOCK_SUPABASE}/rest/v1/admin_notifications*`, async (route) => route.fulfill({ json: [] }));
 };
 
 test.describe('Panel Administrador Cabañas Manuara (Aislado)', () => {
-  test('aprobación manual de solicitud web, distintivo referido 🤝, reserva histórica 📜 y limpieza PII en logout', async ({ page }) => {
+  test('aprobación manual, distintivo referido 🤝, reserva histórica 📜, sin menús de vehículos/tours y limpieza PII en logout', async ({ page }) => {
     const patchCalls = [];
     await setupAdminSupabaseMocks(page, patchCalls);
 
@@ -114,6 +110,10 @@ test.describe('Panel Administrador Cabañas Manuara (Aislado)', () => {
     await page.locator('input[type="email"]').fill('admin@manuaracabanas.cl');
     await page.locator('input[type="password"]').fill('PasswordSeguro123!');
     await page.getByRole('button', { name: /Iniciar Sesión/i }).click();
+
+    // Verificar ausencia de navegación de vehículos y tours
+    await expect(page.getByRole('link', { name: /Vehículos/i })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Tours/i })).toHaveCount(0);
 
     // 1. Verificar aprobación manual obligatoria en Dashboard (Regla #3)
     await expect(page.getByText(/Solicitudes de Reserva Web Pendientes/i)).toBeVisible();

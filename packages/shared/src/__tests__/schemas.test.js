@@ -6,7 +6,7 @@ import {
 } from '../schemas.js';
 
 describe('Zod validation schemas', () => {
-  it('accepts a valid public booking request payload', () => {
+  it('accepts a valid public cabin booking request payload', () => {
     const result = validateWithSchema(publicBookingRequestSchema, {
       cabinId: 'CAB-1',
       clientName: 'Camila Rapa',
@@ -22,7 +22,7 @@ describe('Zod validation schemas', () => {
     expect(result.success).toBe(true);
   });
 
-  it('rejects inverted dates, empty contact details, or missing resource', () => {
+  it('rejects inverted dates, empty contact details, or missing cabinId', () => {
     const inverted = validateWithSchema(publicBookingRequestSchema, {
       cabinId: 'CAB-1',
       clientName: 'Camila',
@@ -34,16 +34,15 @@ describe('Zod validation schemas', () => {
     expect(inverted.success).toBe(false);
     expect(inverted.error).toContain('posterior');
 
-    const noResource = validateWithSchema(publicBookingRequestSchema, {
-      cabinId: null,
-      carId: 'none',
+    const noCabin = validateWithSchema(publicBookingRequestSchema, {
+      cabinId: '',
       clientName: 'Camila',
       clientPhone: '+56912345678',
       startDate: '2027-12-01',
       endDate: '2027-12-03',
       adults: 2
     });
-    expect(noResource.success).toBe(false);
+    expect(noCabin.success).toBe(false);
   });
 
   it('validates admin cabin reservations including historical dates and statuses', () => {

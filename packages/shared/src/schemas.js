@@ -10,12 +10,12 @@ export const isoDateSchema = z
   .regex(ISO_DATE_REGEX, 'La fecha debe tener formato YYYY-MM-DD.');
 
 /**
- * Validates incoming booking request payloads from the public web portal
+ * Validates incoming cabin booking request payloads from the public web portal
  * before invoking the Supabase RPC.
  */
 export const publicBookingRequestSchema = z
   .object({
-    cabinId: z.string().trim().min(1).nullable().optional(),
+    cabinId: z.string().trim().min(1, 'Debes seleccionar una cabaña válida.'),
     clientName: z
       .string()
       .trim()
@@ -33,38 +33,12 @@ export const publicBookingRequestSchema = z
     babiesCount: z.coerce.number().int().min(0).max(20).default(0),
     totalCost: z.coerce.number().min(0).default(0),
     depositAmount: z.coerce.number().min(0).default(0),
-    notes: z.string().max(1000).optional().default(''),
-    carId: z.string().trim().nullable().optional(),
-    carStartDate: isoDateSchema.nullable().optional(),
-    carEndDate: isoDateSchema.nullable().optional(),
-    carTotalCost: z.coerce.number().min(0).optional().default(0),
-    carDepositAmount: z.coerce.number().min(0).optional().default(0),
-    notificationTitle: z.string().max(160).optional(),
-    notificationMessage: z.string().max(1000).optional()
+    notes: z.string().max(1000).optional().default('')
   })
   .refine((data) => data.endDate > data.startDate, {
     message: 'La fecha de salida debe ser posterior a la llegada.',
     path: ['endDate']
-  })
-  .refine(
-    (data) => Boolean(data.cabinId || (data.carId && data.carId !== 'none')),
-    {
-      message: 'Debes seleccionar al menos una cabaña o un vehículo.',
-      path: ['cabinId']
-    }
-  )
-  .refine(
-    (data) => {
-      if (!data.carId || data.carId === 'none') return true;
-      const carStart = data.carStartDate || data.startDate;
-      const carEnd = data.carEndDate || data.endDate;
-      return carEnd > carStart;
-    },
-    {
-      message: 'La devolución del vehículo debe ser posterior al retiro.',
-      path: ['carEndDate']
-    }
-  );
+  });
 
 /**
  * Validates cabin reservation payloads created or edited in the Admin Panel.

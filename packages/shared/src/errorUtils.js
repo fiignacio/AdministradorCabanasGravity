@@ -1,14 +1,12 @@
 const SAFE_RPC_ERROR_PREFIXES = [
   'Nombre y teléfono',
-  'Debes seleccionar al menos',
+  'Debes seleccionar una cabaña',
   'Formato de fechas',
   'No se permiten fechas pasadas',
   'La fecha de salida debe ser posterior',
   'La estadía solicitada supera',
   'La cantidad de huéspedes',
-  'La cabaña seleccionada',
-  'El vehículo seleccionado',
-  'Las fechas del vehículo'
+  'La cabaña seleccionada'
 ];
 
 const ERROR_CODE_MAP = {

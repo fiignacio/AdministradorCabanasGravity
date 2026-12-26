@@ -10,7 +10,7 @@ import {
 import { usePublicStore } from '../store/usePublicStore';
 
 /**
- * Manages public availability checks, night-by-night pricing, vehicle add-on,
+ * Manages public cabin availability checks, night-by-night pricing,
  * and atomic pending booking request submission for the public web portal.
  *
  * @param {object} params - Hook parameters.
@@ -23,12 +23,10 @@ import { usePublicStore } from '../store/usePublicStore';
 export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, announceStatus }) {
   const {
     cabins,
-    cars,
     prices,
     seasonConfig,
     discountConfig,
     occupiedCabinSlots,
-    occupiedCarSlots,
     submitBookingRequest
   } = usePublicStore();
 
@@ -45,12 +43,7 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
   const [adults, setAdults] = useState(2);
   const [childrenCount, setChildrenCount] = useState(0);
   const [babiesCount, setBabiesCount] = useState(0);
-
   const [selectedCabinId, setSelectedCabinId] = useState('all');
-  const [selectedCarId, setSelectedCarId] = useState('none');
-  const [carRentalMode, setCarRentalMode] = useState('stay');
-  const [carStartDateStr, setCarStartDateStr] = useState(today);
-  const [carEndDateStr, setCarEndDateStr] = useState(twoDaysLater);
 
   const [clientName, setClientName] = useState('');
   const [reqClientPhone, setReqClientPhone] = useState('');
@@ -67,13 +60,6 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
   const payingGuests = adults + childrenCount;
   const totalGuests = payingGuests + babiesCount;
 
-  const carSDate = carRentalMode === 'stay' ? sDate : parseISO(carStartDateStr);
-  const carEDate = carRentalMode === 'stay' ? eDate : parseISO(carEndDateStr);
-  const carEffectiveStartStr = carRentalMode === 'stay' ? startDateStr : carStartDateStr;
-  const carEffectiveEndStr = carRentalMode === 'stay' ? endDateStr : carEndDateStr;
-  const carDays =
-    dateMode === 'season' ? nights : Math.max(1, differenceInDays(carEDate, carSDate) || 1);
-
   const isHighSeason = useMemo(() => {
     if (dateMode === 'season') return seasonType === 'high';
     if (!startDateStr) return false;
@@ -89,19 +75,6 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
           slot.endDate > startDateStr
       ),
     [occupiedCabinSlots, startDateStr, endDateStr]
-  );
-
-  const isCarAvailable = useCallback(
-    (carId, cStart = carEffectiveStartStr, cEnd = carEffectiveEndStr) => {
-      if (carId === 'none') return true;
-      return !occupiedCarSlots.some(
-        (slot) =>
-          String(slot.resourceId) === String(carId) &&
-          slot.startDate < cEnd &&
-          slot.endDate > cStart
-      );
-    },
-    [occupiedCarSlots, carEffectiveStartStr, carEffectiveEndStr]
   );
 
   const availableCabins = useMemo(
@@ -154,27 +127,7 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
     discountConfig
   ]);
 
-  const activeCar = useMemo(
-    () => cars.find((c) => String(c.id) === String(selectedCarId)) || null,
-    [selectedCarId, cars]
-  );
-
-  const activeCarIsAvailable = activeCar
-    ? isCarAvailable(activeCar.id, carEffectiveStartStr, carEffectiveEndStr)
-    : true;
-
-  const carTotalCost = useMemo(() => {
-    if (!activeCar) return 0;
-    const rate =
-      activeCar.promoThresholdDays > 0 &&
-      carDays >= activeCar.promoThresholdDays &&
-      activeCar.promoDailyRate > 0
-        ? activeCar.promoDailyRate
-        : activeCar.dailyRate;
-    return rate * carDays;
-  }, [activeCar, carDays]);
-
-  const grandTotal = cabinTotalCost + carTotalCost;
+  const grandTotal = cabinTotalCost;
   const deposit50 = Math.round(grandTotal * 0.5);
 
   const handleOpenRequestModal = () => {
@@ -194,16 +147,6 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
     }
     if (!startDateStr || !endDateStr || startDateStr < today || endDateStr <= startDateStr) {
       return 'Las fechas seleccionadas no son válidas. No se permiten fechas pasadas.';
-    }
-    if (
-      activeCar &&
-      selectedCarId !== 'none' &&
-      (!carEffectiveStartStr ||
-        !carEffectiveEndStr ||
-        carEffectiveStartStr < today ||
-        carEffectiveEndStr <= carEffectiveStartStr)
-    ) {
-      return 'Las fechas del vehículo deben ser vigentes y con devolución posterior al retiro.';
     }
     if (!activeCabin || !activeCabinIsAvailable || activeCabinExceedsCapacity) {
       return 'Selecciona una cabaña disponible con capacidad suficiente para tus huéspedes.';
@@ -229,10 +172,8 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
     setIsSubmitting(true);
 
     try {
-      const summaryNotif = `SOLICITUD PENDIENTE: ${clientName.trim()} solicita ${activeCabin ? activeCabin.name : 'Alojamiento'} (${nights} noches, ${totalGuests} pax)${activeCar ? ` + ${activeCar.name}` : ''} por $${grandTotal.toLocaleString('es-CL')}.`;
-
       const result = await submitBookingRequest({
-        cabinId: activeCabin ? String(activeCabin.id) : null,
+        cabinId: String(activeCabin.id),
         clientName: clientName.trim(),
         clientPhone: reqClientPhone.trim(),
         startDate: startDateStr,
@@ -242,14 +183,7 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
         babiesCount: Number(babiesCount),
         totalCost: grandTotal,
         depositAmount: deposit50,
-        notes: `Solicitud Web Pública | Email: ${reqEmail || 'N/I'} | Notas: ${reqNotes || 'Sin notas'}`,
-        carId: activeCar && selectedCarId !== 'none' ? String(activeCar.id) : null,
-        carStartDate: carEffectiveStartStr,
-        carEndDate: carEffectiveEndStr,
-        carTotalCost,
-        carDepositAmount: Math.round(carTotalCost * 0.5),
-        notificationTitle: 'Nueva Solicitud de Reserva Web',
-        notificationMessage: summaryNotif
+        notes: `Solicitud Web Pública | Email: ${reqEmail || 'N/I'} | Notas: ${reqNotes || 'Sin notas'}`
       });
 
       if (!result.ok) {
@@ -262,15 +196,13 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
       const waMsg = generatePublicRequestMessage({
         clientName: clientName.trim(),
         clientPhone: reqClientPhone.trim(),
-        cabinName: activeCabin ? activeCabin.name : 'Alojamiento',
+        cabinName: activeCabin.name,
         startDate: format(sDate, 'dd/MM/yyyy'),
         endDate: format(eDate, 'dd/MM/yyyy'),
         nights,
         adults,
         childrenCount,
         babiesCount,
-        carName: activeCar ? activeCar.name : null,
-        carDays,
         grandTotal: confirmedTotal,
         deposit50: confirmedDeposit,
         notes: reqNotes,
@@ -293,7 +225,6 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
   return {
     today,
     cabins,
-    cars,
     seasonConfig,
     dateMode,
     setDateMode,
@@ -318,28 +249,12 @@ export function useBookingQuote({ brandName, cleanPhoneDigits, onOpenDialog, ann
     totalGuests,
     selectedCabinId,
     setSelectedCabinId,
-    selectedCarId,
-    setSelectedCarId,
-    carRentalMode,
-    setCarRentalMode,
-    carStartDateStr,
-    setCarStartDateStr,
-    carEndDateStr,
-    setCarEndDateStr,
-    carSDate,
-    carEffectiveStartStr,
-    carEffectiveEndStr,
-    carDays,
     isHighSeason,
     isCabinAvailable,
-    isCarAvailable,
     activeCabin,
     activeCabinIsAvailable,
     activeCabinExceedsCapacity,
     cabinTotalCost,
-    activeCar,
-    activeCarIsAvailable,
-    carTotalCost,
     grandTotal,
     deposit50,
     clientName,
