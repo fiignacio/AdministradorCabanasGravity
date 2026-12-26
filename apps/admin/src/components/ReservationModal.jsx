@@ -1,11 +1,18 @@
 import { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Lock, FileText } from 'lucide-react';
-import { cabinReservationSchema, validateWithSchema } from '@cabanas/shared';
+import { DEFAULT_PRICES, cabinReservationSchema, validateWithSchema } from '@cabanas/shared';
 import { useStore } from '../store/useStore';
 import { calculateReservationCost, isHighSeason } from '../utils/pricing';
 import { parseSafeDate, getNextDayStr } from '../utils/dateUtils';
-import { parseVehicleNote, applyVehicleNote } from '../utils/reservationNotes';
+import {
+  parseVehicleNote,
+  applyVehicleNote,
+  calculateVehicleDays,
+  calculateVehicleCost
+} from '../utils/reservationNotes';
+import VehicleReservationSection from './VehicleReservationSection';
+import ReservationCostSummary from './ReservationCostSummary';
 import './ReservationModal.css';
 
 const buildInitialFormData = (reservationToEdit, initialData, cabins) => {
@@ -62,6 +69,7 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
   const {
     cabins,
     prices,
+    businessConfig,
     seasonConfig,
     discountConfig,
     addReservation,
@@ -72,12 +80,36 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
   } = useStore();
   const navigate = useNavigate();
 
+  const defaultVehicleDailyRate = Number(
+    prices?.vehicleDailyRate ?? DEFAULT_PRICES.vehicleDailyRate
+  );
+
   const [formData, setFormData] = useState(() =>
     buildInitialFormData(reservationToEdit, initialData, cabins)
   );
   const [hasVehicle, setHasVehicle] = useState(
     () => parseVehicleNote(reservationToEdit?.notes).hasVehicle
   );
+  const [vehicleScope, setVehicleScope] = useState(
+    () => parseVehicleNote(reservationToEdit?.notes).scope
+  );
+  const [vehicleStartDate, setVehicleStartDate] = useState(
+    () => parseVehicleNote(reservationToEdit?.notes).startDate
+  );
+  const [vehicleEndDate, setVehicleEndDate] = useState(
+    () => parseVehicleNote(reservationToEdit?.notes).endDate
+  );
+  const [vehicleDailyRate, setVehicleDailyRate] = useState(() => {
+    const parsed = parseVehicleNote(reservationToEdit?.notes);
+    if (parsed.hasVehicle && parsed.totalCost !== null && parsed.days > 0) {
+      return Math.round(parsed.totalCost / parsed.days);
+    }
+    return defaultVehicleDailyRate;
+  });
+  const [manualVehicleCost, setManualVehicleCost] = useState(() => {
+    const parsed = parseVehicleNote(reservationToEdit?.notes);
+    return parsed.hasVehicle && parsed.totalCost !== null ? parsed.totalCost : null;
+  });
   const [vehicleDetail, setVehicleDetail] = useState(
     () => parseVehicleNote(reservationToEdit?.notes).vehicleDetail
   );
@@ -110,6 +142,78 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
   ]);
 
   const totalCost = manualTotalCost !== null ? manualTotalCost : lastCalculatedCost;
+
+  const stayNights = useMemo(
+    () => calculateVehicleDays(formData.startDate, formData.endDate),
+    [formData.startDate, formData.endDate]
+  );
+
+  const effectiveVehicleStart =
+    vehicleScope === 'custom_range' ? vehicleStartDate : formData.startDate;
+  const effectiveVehicleEnd =
+    vehicleScope === 'custom_range' ? vehicleEndDate : formData.endDate;
+
+  const vehicleDays = useMemo(
+    () => (hasVehicle ? calculateVehicleDays(effectiveVehicleStart, effectiveVehicleEnd) : 0),
+    [hasVehicle, effectiveVehicleStart, effectiveVehicleEnd]
+  );
+
+  const calculatedVehicleCost = useMemo(
+    () => (hasVehicle ? calculateVehicleCost(vehicleDays, vehicleDailyRate) : 0),
+    [hasVehicle, vehicleDays, vehicleDailyRate]
+  );
+
+  const vehicleTotalCost =
+    manualVehicleCost !== null ? manualVehicleCost : calculatedVehicleCost;
+
+  const buildVehicleNotePayload = () => ({
+    hasVehicle,
+    scope: vehicleScope,
+    startDate: vehicleScope === 'custom_range' ? vehicleStartDate : '',
+    endDate: vehicleScope === 'custom_range' ? vehicleEndDate : '',
+    days: vehicleDays,
+    totalCost: vehicleTotalCost,
+    vehicleDetail
+  });
+
+  const handleToggleHasVehicle = (checked) => {
+    setHasVehicle(checked);
+    if (checked && vehicleScope === 'custom_range' && !vehicleStartDate) {
+      setVehicleStartDate(formData.startDate || '');
+      setVehicleEndDate(formData.endDate || '');
+    }
+  };
+
+  const handleChangeVehicleScope = (nextScope) => {
+    setVehicleScope(nextScope);
+    setManualVehicleCost(null);
+    if (nextScope === 'custom_range') {
+      if (!vehicleStartDate && formData.startDate) {
+        setVehicleStartDate(formData.startDate);
+      }
+      if (!vehicleEndDate && formData.endDate) {
+        setVehicleEndDate(formData.endDate);
+      }
+    }
+  };
+
+  const handleChangeVehicleStartDate = (nextStart) => {
+    setVehicleStartDate(nextStart);
+    setManualVehicleCost(null);
+    if (nextStart && (!vehicleEndDate || vehicleEndDate <= nextStart)) {
+      setVehicleEndDate(getNextDayStr(nextStart));
+    }
+  };
+
+  const handleChangeVehicleEndDate = (nextEnd) => {
+    setVehicleEndDate(nextEnd);
+    setManualVehicleCost(null);
+  };
+
+  const handleChangeVehicleDailyRate = (nextRate) => {
+    setVehicleDailyRate(nextRate);
+    setManualVehicleCost(null);
+  };
 
   const checkCabinAvailability = (
     cabinId,
@@ -172,6 +276,17 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
       return;
     }
 
+    if (!formData.isBlock && hasVehicle && vehicleScope === 'custom_range') {
+      if (!vehicleStartDate || !vehicleEndDate) {
+        setError('Indica las fechas de inicio y fin para el vehículo.');
+        return;
+      }
+      if (parseSafeDate(vehicleStartDate) >= parseSafeDate(vehicleEndDate)) {
+        setError('La fecha de fin del vehículo debe ser posterior a la de inicio.');
+        return;
+      }
+    }
+
     const isOverlap = reservations.some((res) => {
       if (['archived', 'cancelled', 'rejected'].includes(res.status)) return false;
       if (reservationToEdit && res.id === reservationToEdit.id) return false;
@@ -210,7 +325,7 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
 
     const finalNotes = formData.isBlock
       ? formData.notes
-      : applyVehicleNote(formData.notes, hasVehicle, vehicleDetail);
+      : applyVehicleNote(formData.notes, buildVehicleNotePayload());
 
     const payload = {
       ...formData,
@@ -242,7 +357,7 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
   const handleGenerateCarta = () => {
     const finalNotes = formData.isBlock
       ? formData.notes
-      : applyVehicleNote(formData.notes, hasVehicle, vehicleDetail);
+      : applyVehicleNote(formData.notes, buildVehicleNotePayload());
     navigate('/admin/tools/passengers', {
       state: { reservation: { ...formData, notes: finalNotes } }
     });
@@ -539,49 +654,30 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
                 </div>
               </div>
 
-              <div className="form-group" style={{ marginTop: '1.5rem', borderTop: '1px solid var(--glass-border)', paddingTop: '1rem' }}>
-                <label
-                  className="form-label"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    cursor: 'pointer',
-                    fontSize: '1rem',
-                    fontWeight: 600,
-                    marginBottom: '0.25rem'
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    name="hasVehicle"
-                    checked={hasVehicle}
-                    onChange={(e) => setHasVehicle(e.target.checked)}
-                  />
-                  <span>🚗 ¿Tiene vehículo?</span>
-                </label>
-                <small style={{ color: 'var(--text-secondary)', display: 'block', marginBottom: hasVehicle ? '0.75rem' : '0' }}>
-                  Si se marca, quedará registrado automáticamente como nota en esta misma reserva.
-                </small>
-
-                {hasVehicle && (
-                  <div style={{ marginTop: '0.5rem' }}>
-                    <label htmlFor="vehicle-detail-input" className="form-label">
-                      Detalle del vehículo (opcional)
-                    </label>
-                    <input
-                      id="vehicle-detail-input"
-                      type="text"
-                      name="vehicleDetail"
-                      className="form-input"
-                      maxLength={120}
-                      placeholder="Ej: Suzuki Jimny, patente, traslado..."
-                      value={vehicleDetail}
-                      onChange={(e) => setVehicleDetail(e.target.value)}
-                    />
-                  </div>
-                )}
-              </div>
+              <VehicleReservationSection
+                hasVehicle={hasVehicle}
+                onToggleHasVehicle={handleToggleHasVehicle}
+                vehicleScope={vehicleScope}
+                onChangeScope={handleChangeVehicleScope}
+                stayStartDate={formData.startDate}
+                stayEndDate={formData.endDate}
+                vehicleStartDate={vehicleStartDate}
+                vehicleEndDate={vehicleEndDate}
+                onChangeStartDate={handleChangeVehicleStartDate}
+                onChangeEndDate={handleChangeVehicleEndDate}
+                vehicleDays={vehicleDays}
+                vehicleDailyRate={vehicleDailyRate}
+                onChangeDailyRate={handleChangeVehicleDailyRate}
+                calculatedVehicleCost={calculatedVehicleCost}
+                vehicleTotalCost={vehicleTotalCost}
+                isManualVehicleCost={
+                  manualVehicleCost !== null && manualVehicleCost !== calculatedVehicleCost
+                }
+                onChangeManualVehicleCost={(val) => setManualVehicleCost(val)}
+                onResetManualVehicleCost={() => setManualVehicleCost(null)}
+                vehicleDetail={vehicleDetail}
+                onChangeDetail={setVehicleDetail}
+              />
 
               <div className="form-group" style={{ marginTop: '1.5rem', borderTop: '1px solid var(--glass-border)', paddingTop: '1rem' }}>
                 <label className="form-label" style={{ fontSize: '1.1rem' }}>Notas de la Reserva</label>
@@ -691,13 +787,17 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
                 </div>
               </div>
 
-              <div style={{ marginTop: '1.5rem', background: 'var(--bg-secondary)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text-primary)' }}>Resumen de la Reserva</h3>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.15rem', color: 'var(--success)' }}>
-                  <span><strong>Total Cabaña:</strong></span>
-                  <strong>${totalCost.toLocaleString('es-CL')}</strong>
-                </div>
-              </div>
+              <ReservationCostSummary
+                businessName={businessConfig?.businessName || 'Cabañas Manuara'}
+                clientName={formData.clientName}
+                cabinName={cabins.find((c) => c.id === formData.cabinId)?.name || 'Cabaña'}
+                startDate={formData.startDate}
+                endDate={formData.endDate}
+                nights={stayNights}
+                cabinTotal={totalCost}
+                depositAmount={formData.depositAmount}
+                vehicleInfo={buildVehicleNotePayload()}
+              />
             </>
           )}
 

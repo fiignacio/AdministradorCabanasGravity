@@ -11,7 +11,8 @@ export const DEFAULT_BUSINESS_CONFIG = {
 export const DEFAULT_PRICES = {
   highSeasonAdult: 35000,
   lowSeasonAdult: 30000,
-  child: 15000
+  child: 15000,
+  vehicleDailyRate: 40000
 };
 
 export const DEFAULT_SEASON_CONFIG = {

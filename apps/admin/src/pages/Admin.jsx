@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DEFAULT_PRICES } from '@cabanas/shared';
 import { useStore } from '../store/useStore';
 import { Settings, Save, Building2, Palette, RefreshCw, Upload, Image as ImageIcon, Trash2, Plus, Edit2, X, Share2, Copy, ExternalLink, Check, Calendar, Sun, CloudSun, Tag, Percent, Users as UsersIcon } from 'lucide-react';
 import { MONTHS, getHighSeasonText, getLowSeasonText } from '../utils/pricing';
@@ -56,6 +57,7 @@ const Admin = () => {
     highSeasonAdult: prices.highSeasonAdult,
     lowSeasonAdult: prices.lowSeasonAdult,
     child: prices.child,
+    vehicleDailyRate: prices.vehicleDailyRate ?? DEFAULT_PRICES.vehicleDailyRate,
     ...(pricesDraft || {})
   };
   const setPricesForm = (next) => setPricesDraft(next);
@@ -405,6 +407,21 @@ const Admin = () => {
             <div className="form-group">
               <label className="form-label">Niños (7-15 años) ($)</label>
               <input type="number" name="child" className="form-input" value={pricesForm.child} onChange={handlePriceChange} required />
+            </div>
+            <div className="form-group">
+              <label className="form-label">🚗 Valor Diario Vehículo ($)</label>
+              <input
+                type="number"
+                name="vehicleDailyRate"
+                min="0"
+                className="form-input"
+                value={pricesForm.vehicleDailyRate}
+                onChange={handlePriceChange}
+                required
+              />
+              <small className="text-secondary" style={{ display: 'block', marginTop: '4px' }}>
+                Tarifa base sugerida al activar «¿Tiene vehículo?» en una reserva (editable en cada reserva).
+              </small>
             </div>
             
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.5rem' }}>

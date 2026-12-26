@@ -33,6 +33,41 @@ describe('whatsapp utilities', () => {
     expect(generateCabinMessage(reservation, 'Cabaña Grande', 'checkin')).toContain('Aeropuerto Mataveri');
     expect(generateCabinMessage(reservation, 'Cabaña Grande', 'checkout')).toContain('Check-Out');
     expect(generateCabinMessage(reservation, 'Cabaña Grande', 'payment')).toContain('120.000');
+
+    const withVehicleConfirm = generateCabinMessage(
+      reservation,
+      'Cabaña Grande',
+      'confirmation',
+      'Cabañas Manuara',
+      {
+        includeVehicle: true,
+        vehicleInfo: {
+          hasVehicle: true,
+          scope: 'custom_range',
+          startDate: '2026-11-02',
+          endDate: '2026-11-04',
+          days: 2,
+          totalCost: 80000,
+          vehicleDetail: 'Jimny 4x4'
+        }
+      }
+    );
+    expect(withVehicleConfirm).toContain('Valor Cabaña:* $240.000');
+    expect(withVehicleConfirm).toContain('Valor Vehículo (2026-11-02 al 2026-11-04, 2 días):* $80.000');
+    expect(withVehicleConfirm).toContain('Total General a Pagar:* $320.000');
+    expect(withVehicleConfirm).toContain('Saldo pendiente:* $200.000');
+
+    const withoutVehicleConfirm = generateCabinMessage(
+      reservation,
+      'Cabaña Grande',
+      'confirmation',
+      'Cabañas Manuara',
+      {
+        includeVehicle: false,
+        vehicleInfo: { hasVehicle: true, totalCost: 80000 }
+      }
+    );
+    expect(withoutVehicleConfirm).not.toContain('Valor Vehículo');
   });
 
   it('generates quote, invitation, and public booking request messages with Cabañas Manuara branding', () => {

@@ -34,23 +34,49 @@ export const generateWhatsAppLink = (phone, message) => {
 };
 
 /**
+ * Formats the vehicle breakdown line for WhatsApp messages when included by the admin.
+ *
+ * @param {object} vehicleInfo - Parsed vehicle metadata from reservation notes.
+ * @returns {string} Human-readable vehicle line for WhatsApp.
+ */
+const formatWhatsAppVehicleLine = (vehicleInfo) => {
+  const vehicleTotal = Number(vehicleInfo?.totalCost || 0);
+  const days = Number(vehicleInfo?.days || 0);
+  const periodLabel =
+    vehicleInfo?.scope === 'custom_range' && vehicleInfo?.startDate && vehicleInfo?.endDate
+      ? `${vehicleInfo.startDate} al ${vehicleInfo.endDate}`
+      : 'Estancia completa';
+  const daysPart = days > 0 ? `, ${days} ${days === 1 ? 'día' : 'días'}` : '';
+  const detailPart = vehicleInfo?.vehicleDetail ? ` (${vehicleInfo.vehicleDetail})` : '';
+  return `🚗 *Valor Vehículo (${periodLabel}${daysPart}):* $${vehicleTotal.toLocaleString('es-CL')}${detailPart}\n`;
+};
+
+/**
  * Generates a localized WhatsApp message for cabin reservations based on the chosen template.
  *
  * @param {object} res - Cabin reservation record.
  * @param {string} cabinName - Cabin display name.
  * @param {'confirmation' | 'checkin' | 'checkout' | 'payment'} [template='confirmation'] - Template key.
  * @param {string} [businessName='Cabañas Manuara'] - Official business name.
+ * @param {{ includeVehicle?: boolean, vehicleInfo?: object | null }} [options={}] - Optional breakdown controls.
  * @returns {string} Formatted WhatsApp message ready for URL encoding.
  */
 export const generateCabinMessage = (
   res,
   cabinName,
   template = 'confirmation',
-  businessName = 'Cabañas Manuara'
+  businessName = 'Cabañas Manuara',
+  options = {}
 ) => {
   const deposit = Number(res?.depositAmount || 0);
-  const total = Number(res?.totalCost || 0);
-  const balance = Math.max(0, total - deposit);
+  const cabinTotal = Number(res?.totalCost || 0);
+  const vehicleInfo = options?.includeVehicle ? options?.vehicleInfo : null;
+  const vehicleTotal =
+    vehicleInfo?.hasVehicle && Number(vehicleInfo?.totalCost) > 0
+      ? Number(vehicleInfo.totalCost)
+      : 0;
+  const grandTotal = cabinTotal + vehicleTotal;
+  const balance = Math.max(0, grandTotal - deposit);
   const client = res?.clientName || 'Estimado/a';
   const accommodation = cabinName || 'tu cabaña';
 
@@ -63,12 +89,28 @@ export const generateCabinMessage = (
   }
 
   if (template === 'payment') {
-    return `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordarte que tienes un saldo pendiente por tu estadía en *${accommodation}*.\n\n💰 *Saldo a pagar:* $${balance.toLocaleString('es-CL')}\n\nQuedamos atentos al comprobante de transferencia. ¡Saludos!`;
+    let payMsg = `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordarte que tienes un saldo pendiente por tu estadía en *${accommodation}*.\n\n`;
+    if (vehicleTotal > 0) {
+      payMsg += `🏡 *Valor Cabaña:* $${cabinTotal.toLocaleString('es-CL')}\n`;
+      payMsg += formatWhatsAppVehicleLine(vehicleInfo);
+      payMsg += `💵 *Total General:* $${grandTotal.toLocaleString('es-CL')}\n`;
+      if (deposit > 0) {
+        payMsg += `✅ *Abono registrado:* $${deposit.toLocaleString('es-CL')}\n`;
+      }
+    }
+    payMsg += `💰 *Saldo a pagar:* $${balance.toLocaleString('es-CL')}\n\nQuedamos atentos al comprobante de transferencia. ¡Saludos!`;
+    return payMsg;
   }
 
   let msg = `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para compartir los detalles de tu estadía en *${accommodation}*.\n\n`;
   msg += `📅 *Fechas:* Check-In ${res?.startDate || ''} - Check-Out ${res?.endDate || ''}\n`;
-  msg += `💰 *Total:* $${total.toLocaleString('es-CL')}\n`;
+  if (vehicleTotal > 0) {
+    msg += `🏡 *Valor Cabaña:* $${cabinTotal.toLocaleString('es-CL')}\n`;
+    msg += formatWhatsAppVehicleLine(vehicleInfo);
+    msg += `💰 *Total General a Pagar:* $${grandTotal.toLocaleString('es-CL')}\n`;
+  } else {
+    msg += `💰 *Total:* $${cabinTotal.toLocaleString('es-CL')}\n`;
+  }
   if (deposit > 0) {
     msg += `✅ *Abono registrado:* $${deposit.toLocaleString('es-CL')}\n`;
     if (balance > 0) {
