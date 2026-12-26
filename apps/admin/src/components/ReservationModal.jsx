@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Lock, FileText } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { calculateReservationCost } from '../utils/pricing';
+import { calculateReservationCost, isHighSeason } from '../utils/pricing';
 import { parseSafeDate, getNextDayStr } from '../utils/dateUtils';
 import './ReservationModal.css';
 
@@ -45,6 +45,7 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
   const [error, setError] = useState('');
   const [totalCost, setTotalCost] = useState(0);
   const [lastCalculatedCost, setLastCalculatedCost] = useState(0);
+  const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     if (reservationToEdit) {
@@ -208,6 +209,7 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
     setError('');
 
     const cabin = cabins.find(c => c.id === formData.cabinId);
@@ -289,42 +291,48 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
       }
     }
 
+    const preservedStatus = formData.isBlock
+      ? 'blocked'
+      : (reservationToEdit?.status || 'confirmed');
+
     const payload = {
       ...formData,
       clientName: formData.isBlock ? 'Bloqueo/Mantenimiento' : formData.clientName,
       totalCost: formData.isBlock ? 0 : totalCost,
-      status: formData.isBlock ? 'blocked' : 'confirmed'
+      status: preservedStatus
     };
 
-    if (reservationToEdit) {
-      updateReservation(reservationToEdit.id, payload);
-      if (!formData.isBlock) {
-        if (carData.hasCar && carData.carId) {
-          const carPayload = {
-            carId: carData.carId,
-            clientName: formData.clientName,
-            clientPhone: formData.clientPhone,
-            startDate: carData.isFullStay ? formData.startDate : carData.startDate,
-            endDate: carData.isFullStay ? formData.endDate : carData.endDate,
-            totalCost: carData.carTotalCost,
-            depositAmount: carData.carDepositAmount,
-            paymentMethod: carData.carPaymentMethod,
-            status: 'confirmed',
-            linkedCabinReservationId: reservationToEdit.id
-          };
-          if (carData.linkedCarResId) {
-            updateCarReservation(carData.linkedCarResId, carPayload);
-          } else {
-            addCarReservation(carPayload);
+    isSubmittingRef.current = true;
+    try {
+      if (reservationToEdit) {
+        updateReservation(reservationToEdit.id, payload);
+        if (!formData.isBlock) {
+          if (carData.hasCar && carData.carId) {
+            const carPayload = {
+              carId: carData.carId,
+              clientName: formData.clientName,
+              clientPhone: formData.clientPhone,
+              startDate: carData.isFullStay ? formData.startDate : carData.startDate,
+              endDate: carData.isFullStay ? formData.endDate : carData.endDate,
+              totalCost: carData.carTotalCost,
+              depositAmount: carData.carDepositAmount,
+              paymentMethod: carData.carPaymentMethod,
+              status: preservedStatus === 'pending' ? 'pending' : 'confirmed',
+              linkedCabinReservationId: reservationToEdit.id
+            };
+            if (carData.linkedCarResId) {
+              updateCarReservation(carData.linkedCarResId, carPayload);
+            } else {
+              addCarReservation(carPayload);
+            }
+          } else if (carData.linkedCarResId) {
+            deleteCarReservation(carData.linkedCarResId);
           }
-        } else if (carData.linkedCarResId) {
-          deleteCarReservation(carData.linkedCarResId);
         }
-      }
-    } else {
-      const newCabinResId = addReservation(payload);
-      if (!formData.isBlock && carData.hasCar && carData.carId && newCabinResId) {
-        addCarReservation({
+      } else {
+        const newCabinResId = addReservation(payload);
+        if (!formData.isBlock && carData.hasCar && carData.carId && newCabinResId) {
+          addCarReservation({
             carId: carData.carId,
             clientName: formData.clientName,
             clientPhone: formData.clientPhone,
@@ -335,11 +343,14 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
             paymentMethod: carData.carPaymentMethod,
             status: 'confirmed',
             linkedCabinReservationId: newCabinResId
-        });
+          });
+        }
       }
+
+      onClose();
+    } finally {
+      isSubmittingRef.current = false;
     }
-    
-    onClose();
   };
 
   const handleGenerateCarta = () => {
@@ -368,10 +379,7 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
 
   const getSeason = (dateString) => {
     if (!dateString) return null;
-    const date = parseSafeDate(dateString);
-    const month = date.getMonth();
-    if (month === 11 || month === 0 || month === 1 || month === 2) return 'Alta';
-    return 'Baja';
+    return isHighSeason(dateString, seasonConfig) ? 'Alta' : 'Baja';
   };
 
   return (

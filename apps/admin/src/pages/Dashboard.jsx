@@ -1,6 +1,6 @@
 import { useStore } from '../store/useStore';
-import { startOfMonth, endOfMonth, isWithinInterval, isAfter, startOfDay, addDays } from 'date-fns';
-import { Tent, Users, DollarSign, Calendar as CalIcon } from 'lucide-react';
+import { startOfMonth, endOfMonth, isWithinInterval, startOfDay, addDays } from 'date-fns';
+import { Users, Calendar as CalIcon } from 'lucide-react';
 import { parseSafeDate, formatSafeDate } from '../utils/dateUtils';
 import './Dashboard.css';
 
@@ -35,45 +35,33 @@ const Dashboard = () => {
   };
   
   const pendingRequests = reservations.filter(r => r.status === 'pending');
-  const activeReservations = reservations.filter(r => r.status !== 'archived');
+  const confirmedReservations = reservations.filter(
+    (r) => (!r.status || r.status === 'confirmed') && !r.isBlock
+  );
 
-  const currentMonthReservations = activeReservations.filter(res => {
+  const currentMonthReservations = confirmedReservations.filter(res => {
     const start = parseSafeDate(res.startDate);
     return isWithinInterval(start, { start: startOfMonth(now), end: endOfMonth(now) });
   });
 
-  const monthIncome = currentMonthReservations.reduce((acc, res) => acc + Number(res.totalCost), 0);
-  
-  const upcomingReservations = [...reservations]
-    .filter(res => {
-       const safe = parseSafeDate(res.startDate);
-       return isAfter(safe, now) || safe.toDateString() === now.toDateString();
-    })
-    .sort((a, b) => parseSafeDate(a.startDate) - parseSafeDate(b.startDate))
-    .slice(0, 5);
-
   const today = startOfDay(now);
 
-  const arrivingToday = activeReservations.filter(res => {
-    if (res.status === 'blocked') return false;
+  const arrivingToday = confirmedReservations.filter(res => {
     const start = startOfDay(parseSafeDate(res.startDate));
     return start.getTime() === today.getTime();
   });
 
-  const arrivingFuture = activeReservations.filter(res => {
-    if (res.status === 'blocked') return false;
+  const arrivingFuture = confirmedReservations.filter(res => {
     const start = startOfDay(parseSafeDate(res.startDate));
     return start > today && start <= addDays(today, 7);
   });
 
-  const leavingSoon = activeReservations.filter(res => {
-    if (res.status === 'blocked') return false;
+  const leavingSoon = confirmedReservations.filter(res => {
     const end = startOfDay(parseSafeDate(res.endDate));
     return end >= today && end <= addDays(today, 3);
   });
 
-  const currentlyOccupied = activeReservations.filter(res => {
-    if (res.status === 'blocked') return false;
+  const currentlyOccupied = confirmedReservations.filter(res => {
     const start = startOfDay(parseSafeDate(res.startDate));
     const end = startOfDay(parseSafeDate(res.endDate));
     return start <= today && end > today;

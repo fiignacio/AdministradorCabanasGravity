@@ -1,12 +1,12 @@
 import { useState, useMemo, useRef } from 'react';
 import { useStore } from '../store/useStore';
-import { BarChart3, Filter, Download, Home, Compass, DollarSign } from 'lucide-react';
+import { Filter, Download, Home, Compass, Car, DollarSign } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import { parseSafeDate, formatSafeDate } from '../utils/dateUtils';
 import './Reports.css';
 
 const Reports = () => {
-  const { reservations, cabins, tourReservations, tours } = useStore();
+  const { reservations, cabins, carReservations, cars, tourReservations, tours } = useStore();
   
   // Filtros de segmento y fecha
   const [filterType, setFilterType] = useState('all'); // 'all', 'owner', 'cabin'
@@ -24,11 +24,11 @@ const Reports = () => {
     { id: '9', name: 'Octubre' }, { id: '10', name: 'Noviembre' }, { id: '11', name: 'Diciembre' }
   ];
 
-  // Función auxiliar para obtener el dueño asignado según la estructura oficial:
-  // - Cabaña Grande (id 1) y Cabaña Pequeña (id 2) -> Dueño 1
-  // - Cabañas Medianas 1 y 2 (id 3 y 4) -> Dueño 2
   const getCabinOwner = (cabin) => {
     if (!cabin) return 'Dueño 1';
+    if (cabin.owner && cabin.owner.trim() !== '') {
+      return cabin.owner.trim();
+    }
     const cId = String(cabin.id);
     if (cId === '1' || cId === '2' || cabin.name?.toLowerCase().includes('grande') || cabin.name?.toLowerCase().includes('pequeña')) {
       return 'Dueño 1';
@@ -36,7 +36,7 @@ const Reports = () => {
     if (cId === '3' || cId === '4' || cabin.name?.toLowerCase().includes('mediana')) {
       return 'Dueño 2';
     }
-    return cabin.owner || 'Dueño 1';
+    return 'Dueño 1';
   };
 
   // Lista única de Dueños/Propietarios
@@ -45,16 +45,19 @@ const Reports = () => {
     return list.length > 0 ? list : ['Dueño 1', 'Dueño 2'];
   }, [cabins]);
 
-  // 1. Filtrar Cabañas por Mes, Año, Dueño y Cabaña (Ordenadas por fecha de entrada 'startDate' de menor a mayor)
-  const filteredReservations = useMemo(() => {
-    let results = reservations;
+  const matchesSelectedPeriod = (dateStr) => {
+    if (!dateStr) return false;
+    const d = parseSafeDate(dateStr);
+    if (d.getFullYear().toString() !== String(selectedYear)) return false;
+    if (selectedMonth !== 'all' && d.getMonth().toString() !== selectedMonth) return false;
+    return true;
+  };
 
-    if (selectedMonth !== 'all') {
-      results = results.filter(res => {
-        const d = parseSafeDate(res.startDate);
-        return d.getMonth().toString() === selectedMonth && d.getFullYear().toString() === selectedYear;
-      });
-    }
+  // 1. Filtrar Cabañas confirmadas por Año, Mes, Dueño y Cabaña
+  const filteredReservations = useMemo(() => {
+    let results = reservations.filter(
+      (res) => (!res.status || res.status === 'confirmed') && !res.isBlock && matchesSelectedPeriod(res.startDate)
+    );
 
     if (filterType === 'cabin' && selectedFilter !== 'all') {
       results = results.filter(res => String(res.cabinId) === String(selectedFilter));
@@ -65,39 +68,49 @@ const Reports = () => {
       });
     }
 
-    const activeRes = results.filter(res => res.status !== 'blocked');
-
-    // Ordenar de menor a mayor por fecha de llegada (Check-In)
-    return [...activeRes].sort((a, b) => {
+    return [...results].sort((a, b) => {
       const dA = parseSafeDate(a.startDate).getTime();
       const dB = parseSafeDate(b.startDate).getTime();
       return dA - dB;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reservations, cabins, selectedMonth, selectedYear, filterType, selectedFilter]);
 
-  // 2. Filtrar Tours por Mes y Año (Ordenados por fecha de menor a mayor)
-  const filteredTourReservations = useMemo(() => {
-    let results = tourReservations || [];
-    if (selectedMonth !== 'all') {
-      results = results.filter(res => {
-        const d = parseSafeDate(res.date);
-        return d.getMonth().toString() === selectedMonth && d.getFullYear().toString() === selectedYear;
-      });
-    }
-    const activeRes = results.filter(res => res.status !== 'cancelled');
+  // 2. Filtrar Vehículos confirmados por Año y Mes (solo en consolidado general)
+  const filteredCarReservations = useMemo(() => {
+    if (filterType !== 'all') return [];
+    const results = (carReservations || []).filter(
+      (res) => (!res.status || res.status === 'confirmed') && matchesSelectedPeriod(res.startDate)
+    );
+    return [...results].sort((a, b) => {
+      const dA = parseSafeDate(a.startDate).getTime();
+      const dB = parseSafeDate(b.startDate).getTime();
+      return dA - dB;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carReservations, selectedMonth, selectedYear, filterType]);
 
-    return [...activeRes].sort((a, b) => {
+  // 3. Filtrar Tours confirmados por Año y Mes
+  const filteredTourReservations = useMemo(() => {
+    if (filterType !== 'all') return [];
+    const results = (tourReservations || []).filter(
+      (res) => (!res.status || res.status === 'confirmed') && matchesSelectedPeriod(res.date)
+    );
+
+    return [...results].sort((a, b) => {
       const dA = parseSafeDate(a.date).getTime();
       const dB = parseSafeDate(b.date).getTime();
       return dA - dB;
     });
-  }, [tourReservations, selectedMonth, selectedYear]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourReservations, selectedMonth, selectedYear, filterType]);
 
-  // Cálculos de Ingresos por área
-  const totalIncome = filteredReservations.reduce((acc, res) => acc + Number(res.totalCost), 0);
-  const totalTourIncome = filteredTourReservations.reduce((acc, res) => acc + Number(res.totalCost), 0);
+  // Cálculos de Ingresos confirmados por área
+  const totalIncome = filteredReservations.reduce((acc, res) => acc + Number(res.totalCost || 0), 0);
+  const totalCarIncome = filteredCarReservations.reduce((acc, res) => acc + Number(res.totalCost || 0), 0);
+  const totalTourIncome = filteredTourReservations.reduce((acc, res) => acc + Number(res.totalCost || 0), 0);
 
-  const grandTotalIncome = totalIncome + totalTourIncome;
+  const grandTotalIncome = totalIncome + totalCarIncome + totalTourIncome;
 
   // Exportar a PDF
   const handleExportPDF = () => {
@@ -133,7 +146,7 @@ const Reports = () => {
         <button 
           className="btn btn-primary" 
           onClick={handleExportPDF} 
-          disabled={filteredReservations.length === 0 && filteredTourReservations.length === 0}
+          disabled={filteredReservations.length === 0 && filteredCarReservations.length === 0 && filteredTourReservations.length === 0}
         >
           <Download size={20} /> Exportar Reporte a PDF
         </button>
@@ -213,6 +226,17 @@ const Reports = () => {
           </div>
         </div>
 
+        {filteredCarReservations.length > 0 && (
+          <div className="stat-card glass-panel" style={{ borderLeft: '4px solid #2563eb' }}>
+            <div className="stat-icon" style={{ color: '#2563eb', background: 'rgba(37,99,235,0.1)' }}><Car size={24} /></div>
+            <div className="stat-info">
+              <span className="stat-label">Ingresos Vehículos</span>
+              <h2 className="stat-value" style={{ color: '#2563eb' }}>${totalCarIncome.toLocaleString('es-CL')}</h2>
+              <small style={{ color: 'var(--text-secondary)' }}>{filteredCarReservations.length} arriendos</small>
+            </div>
+          </div>
+        )}
+
         {filteredTourReservations.length > 0 && (
           <div className="stat-card glass-panel" style={{ borderLeft: '4px solid #8e44ad' }}>
             <div className="stat-icon" style={{ color: '#8e44ad', background: 'rgba(142,68,173,0.1)' }}><Compass size={24} /></div>
@@ -248,7 +272,7 @@ const Reports = () => {
                     ? `Por Dueño (${selectedFilter === 'all' ? 'Todos los dueños' : selectedFilter})`
                     : `Por Cabaña (${selectedFilter === 'all' ? 'Todas' : cabins.find(c => String(c.id) === String(selectedFilter))?.name || selectedFilter})`
                 }
-              </strong> | Período: <strong>{selectedMonth === 'all' ? 'Histórico Completo' : `${months.find(m => m.id === selectedMonth)?.name} ${selectedYear}`}</strong>
+              </strong> | Período: <strong>{selectedMonth === 'all' ? `Año Completo ${selectedYear}` : `${months.find(m => m.id === selectedMonth)?.name} ${selectedYear}`}</strong>
             </p>
           </div>
           <div style={{ textAlign: 'right' }}>
@@ -256,7 +280,9 @@ const Reports = () => {
               Total: ${grandTotalIncome.toLocaleString('es-CL')}
             </h3>
             <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-              Cabañas: ${totalIncome.toLocaleString('es-CL')} {totalTourIncome > 0 ? `| Tours: $${totalTourIncome.toLocaleString('es-CL')}` : ''}
+              Cabañas: ${totalIncome.toLocaleString('es-CL')}
+              {totalCarIncome > 0 ? ` | Vehículos: $${totalCarIncome.toLocaleString('es-CL')}` : ''}
+              {totalTourIncome > 0 ? ` | Tours: $${totalTourIncome.toLocaleString('es-CL')}` : ''}
             </span>
           </div>
         </div>
@@ -323,7 +349,66 @@ const Reports = () => {
           )}
         </div>
 
-        {/* 2. SECCIÓN TOURS */}
+        {/* 2. SECCIÓN VEHÍCULOS */}
+        {filteredCarReservations.length > 0 && (
+          <div style={{ marginBottom: '2rem' }}>
+            <h3 style={{ color: '#2563eb', borderBottom: '1px solid #cbd5e1', paddingBottom: '0.5rem', marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <span>🚗 Arriendo de Vehículos</span>
+              <span style={{ fontSize: '0.9rem' }}>Subtotal: ${totalCarIncome.toLocaleString('es-CL')} ({filteredCarReservations.length} arriendos)</span>
+            </h3>
+
+            <div className="table-responsive" style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                <thead style={{ background: '#f8fafc', borderBottom: '2px solid #cbd5e1' }}>
+                  <tr>
+                    <th style={{ padding: '8px 12px', color: '#475569' }}>Cliente</th>
+                    <th style={{ padding: '8px 12px', color: '#475569' }}>Vehículo</th>
+                    <th style={{ padding: '8px 12px', color: '#475569' }}>Retiro</th>
+                    <th style={{ padding: '8px 12px', color: '#475569' }}>Devolución</th>
+                    <th style={{ padding: '8px 12px', color: '#475569', textAlign: 'right' }}>Total ($)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCarReservations.map(res => {
+                    const car = (cars || []).find(c => String(c.id) === String(res.carId));
+                    return (
+                      <tr key={res.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '8px 12px', fontWeight: 'bold' }}>{res.clientName}</td>
+                        <td style={{ padding: '8px 12px' }}>
+                          <span style={{ background: 'rgba(37,99,235,0.1)', color: '#2563eb', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold' }}>
+                            {car?.name || 'Vehículo'}
+                          </span>
+                        </td>
+                        <td style={{ padding: '8px 12px', color: '#16a34a', fontWeight: 'bold' }}>
+                          {formatSafeDate(res.startDate, 'dd/MM/yyyy')}
+                        </td>
+                        <td style={{ padding: '8px 12px', color: '#dc2626', fontWeight: 'bold' }}>
+                          {formatSafeDate(res.endDate, 'dd/MM/yyyy')}
+                        </td>
+                        <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 'bold', color: '#2563eb' }}>
+                          ${Number(res.totalCost || 0).toLocaleString('es-CL')}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* 3. SECCIÓN TOURS */}
+        {filteredCarReservations.length > 0 && (
+          <div className="stat-card glass-panel" style={{ borderLeft: '4px solid #2563eb' }}>
+            <div className="stat-icon" style={{ color: '#2563eb', background: 'rgba(37,99,235,0.1)' }}><Car size={24} /></div>
+            <div className="stat-info">
+              <span className="stat-label">Ingresos Vehículos</span>
+              <h2 className="stat-value" style={{ color: '#2563eb' }}>${totalCarIncome.toLocaleString('es-CL')}</h2>
+              <small style={{ color: 'var(--text-secondary)' }}>{filteredCarReservations.length} arriendos</small>
+            </div>
+          </div>
+        )}
+
         {filteredTourReservations.length > 0 && (
           <div>
             <h3 style={{ color: '#8e44ad', borderBottom: '1px solid #cbd5e1', paddingBottom: '0.5rem', marginBottom: '1rem', display: 'flex', justifyContent: 'space-between' }}>

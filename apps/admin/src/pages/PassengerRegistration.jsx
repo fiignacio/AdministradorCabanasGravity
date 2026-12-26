@@ -1,8 +1,7 @@
 import { useState, useRef } from 'react';
-import { Download, Users, FileText, Plane, PlaneTakeoff, PlaneLanding, Mail, Trash2, Plus, Share2, Tent } from 'lucide-react';
+import { Download, Users, FileText, Plane, PlaneTakeoff, PlaneLanding, Mail, Trash2, Plus, Tent } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import { useLocation } from 'react-router-dom';
-import { format } from 'date-fns';
 import { useStore } from '../store/useStore';
 import { uploadPrivatePdfAndGetSignedUrl } from '../services/documentStorageService';
 import { generateWhatsAppLink, generateInvitationMessage } from '../utils/whatsapp';
@@ -33,20 +32,19 @@ export default function PassengerRegistration() {
     const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
     
     let foundDates = [];
-    let foundRuts = [];
     let foundEmails = [];
     let newPassengers = [];
 
     const rutRegex = /\b(\d{1,2}\.?\d{3}\.?\d{3}-[\dkK])\b/gi;
     const emailRegex = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/gi;
-    const dateRegex = /\b(\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?)\b/g;
+    const dateRegex = /\b(\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/g;
     const flightRegex = /\b([A-Za-z]{0,2}\s?\d{3,4})\b/g;
 
     let possibleFlights = [];
 
     for (let i = 0; i < lines.length; i++) {
       // Limpiar prefijos de WhatsApp como "[22/5, 12:05 p.m.] Nombre:"
-      let line = lines[i].replace(/^\[\d{1,2}[\/\-]\d{1,2}.*?\]\s*.*?:/i, '').trim();
+      let line = lines[i].replace(/^\[\d{1,2}[/-]\d{1,2}.*?\]\s*.*?:/i, '').trim();
 
       const emailsInLine = line.match(emailRegex);
       if (emailsInLine) foundEmails.push(...emailsInLine);
@@ -54,7 +52,7 @@ export default function PassengerRegistration() {
       const datesInLine = line.match(dateRegex);
       if (datesInLine && !/nacimiento/i.test(line)) {
         const validDates = datesInLine.filter(d => {
-          const parts = d.split(/[\/\-]/);
+          const parts = d.split(/[/-]/);
           if (parts.length === 3 && parts[2].length === 4 && parseInt(parts[2]) < 2024) return false;
           return true;
         });
@@ -76,7 +74,7 @@ export default function PassengerRegistration() {
           // Si la línea con el RUT quedó casi vacía (ej: "Rut :" -> length 5), el nombre probablemente está en la línea anterior
           const cleanedLength = nameRaw.replace(/rut|:|pasajero/gi, '').trim().length;
           if (cleanedLength < 4 && i > 0) {
-            nameRaw = lines[i-1].replace(/^\[\d{1,2}[\/\-]\d{1,2}.*?\]\s*.*?:/i, '').replace(emailRegex, '').replace(dateRegex, '').trim();
+            nameRaw = lines[i-1].replace(/^\[\d{1,2}[/-]\d{1,2}.*?\]\s*.*?:/i, '').replace(emailRegex, '').replace(dateRegex, '').trim();
           }
 
           // Limpiar palabras clave o ruidos
@@ -98,25 +96,25 @@ export default function PassengerRegistration() {
       }
     }
 
-    let parsedCheckIn = '';
-    let parsedCheckOut = '';
-    
     // Convertir de DD/MM/YYYY a YYYY-MM-DD
     const formatDateForInput = (dateStr) => {
       if (!dateStr) return '';
-      const parts = dateStr.split(/[\/\-]/);
+      const parts = dateStr.split(/[/-]/);
       if (parts.length >= 3) {
-        let day = parts[0].padStart(2, '0');
-        let month = parts[1].padStart(2, '0');
+        const day = parts[0].padStart(2, '0');
+        const month = parts[1].padStart(2, '0');
         let year = parts[2];
-        if (year.length === 2) year = '20' + year;
+        if (year.length === 2) year = `20${year}`;
         return `${year}-${month}-${day}`;
       }
-      return dateStr;
+      return '';
     };
 
-    if (!checkIn && foundDates.length >= 1) setCheckIn(parsedCheckIn);
-    if (!checkOut && foundDates.length >= 2) setCheckOut(parsedCheckOut);
+    const parsedCheckIn = foundDates.length >= 1 ? formatDateForInput(foundDates[0]) : '';
+    const parsedCheckOut = foundDates.length >= 2 ? formatDateForInput(foundDates[1]) : '';
+
+    if (!checkIn && parsedCheckIn) setCheckIn(parsedCheckIn);
+    if (!checkOut && parsedCheckOut) setCheckOut(parsedCheckOut);
     
     if (foundEmails.length > 0) setEmail(foundEmails[0]);
 

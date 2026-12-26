@@ -2,11 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   format, 
+  addDays,
   addMonths, 
   subMonths, 
   startOfMonth, 
   endOfMonth, 
   eachDayOfInterval,
+  differenceInCalendarDays,
   isWithinInterval,
   startOfDay,
   isSameDay
@@ -47,6 +49,7 @@ const CarCalendar = () => {
 
   // Drag to Scroll State
   const gridRef = useRef(null);
+  const isSubmittingRef = useRef(false);
   const [isPanning, setIsPanning] = useState(false);
   const [startX, setStartX] = useState(0);
   const [scrollLeft, setScrollLeft] = useState(0);
@@ -90,7 +93,7 @@ const CarCalendar = () => {
   useEffect(() => {
     if (gridRef.current) {
       const firstDay = format(startOfMonth(currentDate), 'yyyy-MM-dd');
-      const element = document.getElementById(`day-header-car-${firstDay}`);
+      const element = document.getElementById(`car-day-header-${firstDay}`);
       if (element) {
         gridRef.current.scrollTo({
           left: Math.max(0, element.offsetLeft - 220),
@@ -111,17 +114,12 @@ const CarCalendar = () => {
           end = dragCreate.startDay;
         }
 
-        const today = startOfDay(new Date());
-        if (start < today) {
-          alert("No se pueden crear reservas en el pasado.");
-          setDragCreate({ active: false, carId: null, startDay: null, endDay: null });
-          return;
-        }
+        const effectiveEnd = isSameDay(start, end) ? addDays(start, 1) : end;
 
         setResForm({
           clientName: '', clientPhone: '', carId: dragCreate.carId, 
           startDate: formatSafeDate(start, 'yyyy-MM-dd'), 
-          endDate: formatSafeDate(end, 'yyyy-MM-dd'), 
+          endDate: formatSafeDate(effectiveEnd, 'yyyy-MM-dd'), 
           status: 'confirmed', totalCost: 0
         });
         setIsModalOpen(true);
@@ -172,6 +170,7 @@ const CarCalendar = () => {
 
   const handleResSubmit = (e) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
     if (!resForm.carId) {
       alert("Debe seleccionar un vehículo.");
       return;
@@ -179,9 +178,15 @@ const CarCalendar = () => {
     
     const start = parseSafeDate(resForm.startDate);
     const end = parseSafeDate(resForm.endDate);
+
+    if (start >= end) {
+      alert("La fecha de devolución debe ser posterior a la fecha de retiro.");
+      return;
+    }
     
     const isOverlapping = carReservations.some(existingRes => {
       if (existingRes.carId !== resForm.carId) return false;
+      if (['archived', 'cancelled', 'rejected'].includes(existingRes.status)) return false;
       const exStart = parseSafeDate(existingRes.startDate);
       const exEnd = parseSafeDate(existingRes.endDate);
       return (start < exEnd && end > exStart);
@@ -194,6 +199,7 @@ const CarCalendar = () => {
 
     const isAdjacent = carReservations.some(existingRes => {
       if (existingRes.carId !== resForm.carId) return false;
+      if (['archived', 'cancelled', 'rejected'].includes(existingRes.status)) return false;
       const exStart = parseSafeDate(existingRes.startDate);
       const exEnd = parseSafeDate(existingRes.endDate);
       return start.getTime() === exEnd.getTime() || end.getTime() === exStart.getTime();
@@ -204,8 +210,13 @@ const CarCalendar = () => {
       if (!confirmSave) return;
     }
 
-    addCarReservation(resForm);
-    setIsModalOpen(false);
+    isSubmittingRef.current = true;
+    try {
+      addCarReservation(resForm);
+      setIsModalOpen(false);
+    } finally {
+      isSubmittingRef.current = false;
+    }
   };
 
   // Drag and Drop para Mover Reservas
@@ -224,24 +235,18 @@ const CarCalendar = () => {
     if (!resId) return;
 
     const newStart = startOfDay(targetDay);
-    const today = startOfDay(new Date());
-    
-    if (newStart < today) {
-      alert("No se puede mover la reserva a una fecha pasada.");
-      return;
-    }
 
     const res = carReservations.find(r => r.id === resId);
     if (!res) return;
 
     const start = parseSafeDate(res.startDate);
     const end = parseSafeDate(res.endDate);
-    const durationMs = end.getTime() - start.getTime();
-
-    const newEnd = new Date(newStart.getTime() + durationMs);
+    const durationDays = Math.max(1, differenceInCalendarDays(end, start));
+    const newEnd = addDays(newStart, durationDays);
 
     const isOverlapping = carReservations.some(existingRes => {
       if (existingRes.id === resId || existingRes.carId !== targetCarId) return false;
+      if (['archived', 'cancelled', 'rejected'].includes(existingRes.status)) return false;
       const exStart = parseSafeDate(existingRes.startDate);
       const exEnd = parseSafeDate(existingRes.endDate);
       return (newStart < exEnd && newEnd > exStart);
@@ -254,6 +259,7 @@ const CarCalendar = () => {
 
     const isAdjacent = carReservations.some(existingRes => {
       if (existingRes.id === resId || existingRes.carId !== targetCarId) return false;
+      if (['archived', 'cancelled', 'rejected'].includes(existingRes.status)) return false;
       const exStart = parseSafeDate(existingRes.startDate);
       const exEnd = parseSafeDate(existingRes.endDate);
       return newStart.getTime() === exEnd.getTime() || newEnd.getTime() === exStart.getTime();
@@ -350,7 +356,7 @@ const CarCalendar = () => {
                 <div className="cabin-color-dot" style={{ backgroundColor: car.color || 'var(--accent-secondary)' }}></div>
                 {!isSidebarCollapsed && (
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <strong>{car.brand} {car.model}</strong>
+                    <strong>{car.name || 'Vehículo'}</strong>
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{car.plate}</span>
                   </div>
                 )}
@@ -577,7 +583,7 @@ const CarCalendar = () => {
 
               {resForm.startDate && resForm.startDate < new Date().toISOString().split('T')[0] && (
                 <div style={{ marginBottom: '1rem', padding: '0.6rem 0.8rem', borderRadius: '8px', background: 'rgba(241, 196, 15, 0.15)', border: '1px solid rgba(241, 196, 15, 0.4)', color: '#b7950b', fontSize: '0.85rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span>📜 Modo Administrador: Registrando arriendo histórico (Fecha pasada)</span>
+                  <span>📜 Modo Administrador: Registrando reserva histórica (Fecha pasada)</span>
                 </div>
               )}
 

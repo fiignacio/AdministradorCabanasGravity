@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react';
 import { X, MessageCircle, RefreshCw } from 'lucide-react';
-import { generateWhatsAppLink, generateCarMessage, generateTourMessage } from '../utils/whatsapp';
+import {
+  generateWhatsAppLink,
+  generateCabinMessage,
+  generateCarMessage,
+  generateTourMessage
+} from '../utils/whatsapp';
 import { useStore } from '../store/useStore';
 
 const WhatsAppModal = ({ isOpen, onClose, reservation, type, contextName }) => {
@@ -10,30 +15,37 @@ const WhatsAppModal = ({ isOpen, onClose, reservation, type, contextName }) => {
 
   const bName = businessConfig?.businessName || 'nuestra administración';
 
+  const buildTemplateMessage = (selectedType, selectedTemplate) => {
+    if (selectedType === 'tour') {
+      return generateTourMessage(reservation, contextName, selectedTemplate, bName);
+    }
+    if (selectedType === 'cabin') {
+      return generateCabinMessage(reservation, contextName, selectedTemplate, bName);
+    }
+    return generateCarMessage(reservation, contextName, selectedTemplate, bName);
+  };
+
   useEffect(() => {
     if (isOpen && reservation) {
-      if (type === 'tour') {
-        setMessage(generateTourMessage(reservation, contextName, template, bName));
-      } else {
-        setMessage(generateCarMessage(reservation, contextName, template, bName));
-      }
+      setMessage(buildTemplateMessage(type, template));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, reservation, template, type, contextName, bName]);
 
   if (!isOpen || !reservation) return null;
 
   const handleSend = () => {
     const link = generateWhatsAppLink(reservation.clientPhone, message);
+    if (!link) {
+      alert('El cliente no tiene un número de teléfono válido registrado.');
+      return;
+    }
     window.open(link, '_blank', 'noopener,noreferrer');
     onClose();
   };
 
   const handleRefresh = () => {
-    if (type === 'tour') {
-      setMessage(generateTourMessage(reservation, contextName, template, bName));
-    } else {
-      setMessage(generateCarMessage(reservation, contextName, template, bName));
-    }
+    setMessage(buildTemplateMessage(type, template));
   };
 
   return (
@@ -66,6 +78,13 @@ const WhatsAppModal = ({ isOpen, onClose, reservation, type, contextName }) => {
               <>
                 <option value="confirmation">Confirmación de Reserva de Tour</option>
                 <option value="reminder">🔔 Recordatorio de Próximo Tour (Fecha, Hora & Recomendaciones)</option>
+                <option value="payment">💰 Cobro de Saldo Pendiente</option>
+              </>
+            ) : type === 'cabin' ? (
+              <>
+                <option value="confirmation">🏡 Confirmación de Estadía en Cabaña</option>
+                <option value="checkin">✈️ Recordatorio de Check-In y Traslado</option>
+                <option value="checkout">🏁 Recordatorio de Check-Out</option>
                 <option value="payment">💰 Cobro de Saldo Pendiente</option>
               </>
             ) : (

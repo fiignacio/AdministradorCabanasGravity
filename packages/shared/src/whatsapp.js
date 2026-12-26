@@ -20,6 +20,52 @@ export const generateWhatsAppLink = (phone, message) => {
   return `https://wa.me/${formattedPhone}?text=${encodedMessage}`;
 };
 
+/**
+ * Generates a localized WhatsApp message for cabin reservations based on the chosen template.
+ *
+ * @param {object} res - Cabin reservation record.
+ * @param {string} cabinName - Cabin display name.
+ * @param {'confirmation' | 'checkin' | 'checkout' | 'payment'} [template='confirmation'] - Template key.
+ * @param {string} [businessName='Cabañas Manuara'] - Official business name.
+ * @returns {string} Formatted WhatsApp message ready for URL encoding.
+ */
+export const generateCabinMessage = (
+  res,
+  cabinName,
+  template = 'confirmation',
+  businessName = 'Cabañas Manuara'
+) => {
+  const deposit = Number(res?.depositAmount || 0);
+  const total = Number(res?.totalCost || 0);
+  const balance = Math.max(0, total - deposit);
+  const client = res?.clientName || 'Estimado/a';
+  const accommodation = cabinName || 'tu cabaña';
+
+  if (template === 'checkin') {
+    return `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordar que tu Check-In en *${accommodation}* está programado para el *${res?.startDate || ''}* (desde las 14:00 hrs).\n\n✈️ Si ya tienes tu horario de vuelo LATAM, confírmanoslo para esperarte en el Aeropuerto Mataveri con traslado gratuito.\n¡Te esperamos!`;
+  }
+
+  if (template === 'checkout') {
+    return `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordar que tu Check-Out de *${accommodation}* es el *${res?.endDate || ''}* hasta las 11:00 hrs.\n\nPor favor avísanos tu horario de salida para coordinar el traslado al aeropuerto. ¡Muchas gracias por alojarte con nosotros!`;
+  }
+
+  if (template === 'payment') {
+    return `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordarte que tienes un saldo pendiente por tu estadía en *${accommodation}*.\n\n💰 *Saldo a pagar:* $${balance.toLocaleString('es-CL')}\n\nQuedamos atentos al comprobante de transferencia. ¡Saludos!`;
+  }
+
+  let msg = `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para compartir los detalles de tu estadía en *${accommodation}*.\n\n`;
+  msg += `📅 *Fechas:* Check-In ${res?.startDate || ''} - Check-Out ${res?.endDate || ''}\n`;
+  msg += `💰 *Total:* $${total.toLocaleString('es-CL')}\n`;
+  if (deposit > 0) {
+    msg += `✅ *Abono registrado:* $${deposit.toLocaleString('es-CL')}\n`;
+    if (balance > 0) {
+      msg += `⏳ *Saldo pendiente:* $${balance.toLocaleString('es-CL')}\n`;
+    }
+  }
+  msg += `\n¡Gracias por elegir ${businessName}!`;
+  return msg;
+};
+
 export const generateCarMessage = (res, carName, template = 'confirmation', businessName = 'Cabañas Manuara') => {
   const deposit = res.depositAmount || 0;
   const total = res.totalCost || 0;

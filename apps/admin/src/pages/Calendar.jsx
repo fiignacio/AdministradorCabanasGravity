@@ -2,11 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   format, 
+  addDays,
   addMonths, 
   subMonths, 
   startOfMonth, 
   endOfMonth, 
   eachDayOfInterval,
+  differenceInCalendarDays,
   isWithinInterval,
   startOfDay,
   isSameDay
@@ -106,18 +108,14 @@ const Calendar = () => {
           end = dragCreate.startDay;
         }
 
-        const today = startOfDay(new Date());
-        if (start < today) {
-          alert("No se pueden crear reservas en el pasado.");
-          setDragCreate({ active: false, cabinId: null, startDay: null, endDay: null });
-          return;
-        }
+        // Los administradores pueden crear reservas históricas (fechas pasadas)
+        const effectiveEnd = isSameDay(start, end) ? addDays(start, 1) : end;
 
         setEditingRes(null);
         setInitialDataForModal({
           cabinId: dragCreate.cabinId,
           startDate: formatSafeDate(start, 'yyyy-MM-dd'),
-          endDate: formatSafeDate(end, 'yyyy-MM-dd')
+          endDate: formatSafeDate(effectiveEnd, 'yyyy-MM-dd')
         });
         setIsModalOpen(true);
         setDragCreate({ active: false, cabinId: null, startDay: null, endDay: null });
@@ -154,25 +152,21 @@ const Calendar = () => {
     if (!resId) return;
 
     const newStart = startOfDay(targetDay);
-    const today = startOfDay(new Date());
-    
-    if (newStart < today) {
-      alert("No se puede mover la reserva a una fecha pasada.");
-      return;
-    }
 
     const res = reservations.find(r => r.id === resId);
     if (!res) return;
 
     const start = parseSafeDate(res.startDate);
     const end = parseSafeDate(res.endDate);
-    const durationMs = end.getTime() - start.getTime();
+    const durationDays = Math.max(1, differenceInCalendarDays(end, start));
+    const newEnd = addDays(newStart, durationDays);
 
-    const newEnd = new Date(newStart.getTime() + durationMs);
+    const inactiveStatuses = ['archived', 'cancelled', 'rejected'];
 
-    // Validar superposición (simplificada para evitar arrastrar sobre reservas existentes)
+    // Validar superposición ignorando reservas archivadas/canceladas/rechazadas
     const isOverlapping = reservations.some(existingRes => {
       if (existingRes.id === resId || existingRes.cabinId !== targetCabinId) return false;
+      if (inactiveStatuses.includes(existingRes.status)) return false;
       const exStart = parseSafeDate(existingRes.startDate);
       const exEnd = parseSafeDate(existingRes.endDate);
       return (newStart < exEnd && newEnd > exStart);
@@ -185,6 +179,7 @@ const Calendar = () => {
 
     const isAdjacent = reservations.some(existingRes => {
       if (existingRes.id === resId || existingRes.cabinId !== targetCabinId) return false;
+      if (inactiveStatuses.includes(existingRes.status)) return false;
       const exStart = parseSafeDate(existingRes.startDate);
       const exEnd = parseSafeDate(existingRes.endDate);
       return newStart.getTime() === exEnd.getTime() || newEnd.getTime() === exStart.getTime();
