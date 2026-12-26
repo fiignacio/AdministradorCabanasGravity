@@ -14,7 +14,7 @@ export default defineConfig({
       manifest: {
         name: 'Cabañas Manuara - Panel Administrador',
         short_name: 'Manuara Admin',
-        description: 'Gestor de Reservas de Cabañas, Vehículos y Tours',
+        description: 'Gestor de Reservas de Cabañas',
         theme_color: '#8C5A32',
         background_color: '#ffffff',
         display: 'standalone',

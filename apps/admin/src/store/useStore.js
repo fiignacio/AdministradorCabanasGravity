@@ -7,9 +7,7 @@ import {
   DEFAULT_PRICES,
   DEFAULT_SEASON_CONFIG,
   DEFAULT_DISCOUNT_CONFIG,
-  DEFAULT_CABINS,
-  DEFAULT_CARS,
-  DEFAULT_TOURS
+  DEFAULT_CABINS
 } from '@cabanas/shared';
 
 export { getSupabase };
@@ -20,7 +18,7 @@ const ADMIN_STORAGE_KEY = 'cabin-admin-storage';
  * Normalizes empty optional foreign-key fields to null so strict FK constraints
  * in PostgreSQL do not reject empty strings from controlled form inputs.
  *
- * @param {object} payload - Reservation or car reservation payload.
+ * @param {object} payload - Reservation payload.
  * @returns {object} Sanitized payload with nullable optional references.
  */
 const normalizeOptionalReferences = (payload) => {
@@ -28,12 +26,6 @@ const normalizeOptionalReferences = (payload) => {
   const next = { ...payload };
   if ('referrerId' in next && (!next.referrerId || String(next.referrerId).trim() === '')) {
     next.referrerId = null;
-  }
-  if (
-    'linkedCabinReservationId' in next &&
-    (!next.linkedCabinReservationId || String(next.linkedCabinReservationId).trim() === '')
-  ) {
-    next.linkedCabinReservationId = null;
   }
   return next;
 };
@@ -91,7 +83,6 @@ const syncAppSettingsToSupabase = (state) => {
 export const useStore = create(
   persist(
     (set, get) => ({
-      // BUSINESS CONFIG & PERSONALIZATION (sincronizado con Supabase app_settings)
       businessConfig: { ...DEFAULT_BUSINESS_CONFIG },
       updateBusinessConfig: (newConfig) => {
         set((state) => ({
@@ -113,7 +104,6 @@ export const useStore = create(
         syncAppSettingsToSupabase(get());
       },
 
-      // CONFIGURACIÓN DE TEMPORADAS (sincronizado con Supabase app_settings)
       seasonConfig: { ...DEFAULT_SEASON_CONFIG },
       updateSeasonConfig: (newSeasonConfig) => {
         set((state) => ({
@@ -122,7 +112,6 @@ export const useStore = create(
         syncAppSettingsToSupabase(get());
       },
 
-      // CONFIGURACIÓN DE DESCUENTOS (sincronizado con Supabase app_settings)
       discountConfig: { ...DEFAULT_DISCOUNT_CONFIG },
       updateDiscountConfig: (newDiscountConfig) => {
         set((state) => ({
@@ -131,7 +120,6 @@ export const useStore = create(
         syncAppSettingsToSupabase(get());
       },
 
-      // NOTIFICACIONES INTERNAS RECIBIDAS DESDE LA WEB PÚBLICA
       adminNotifications: [],
       markNotificationRead: (id) => {
         set((state) => ({
@@ -169,7 +157,6 @@ export const useStore = create(
         }
       },
 
-      // OFFLINE QUEUE & SYNC ERROR STATE
       offlineQueue: [],
       failedOfflineQueue: [],
       syncError: null,
@@ -227,7 +214,7 @@ export const useStore = create(
         let newQueue = [...queue];
         const nextFailed = [...(get().failedOfflineQueue || [])];
 
-        for (let i = 0; i < queue.length; i++) {
+        for (let i = 0; i < queue.length; i += 1) {
           const item = queue[i];
           let error = null;
 
@@ -361,225 +348,63 @@ export const useStore = create(
         }
       },
 
-      // CARS
-      cars: DEFAULT_CARS,
-      addCar: (car) => {
-        const newCar = { ...car, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
-        set((state) => ({ cars: [...state.cars, newCar] }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('cars')
-            .insert([newCar])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'cars', newCar))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'cars', newCar));
-        }
-      },
-      updateCar: (id, updatedData) => {
-        set((state) => ({ cars: state.cars.map((c) => (c.id === id ? { ...c, ...updatedData } : c)) }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('cars')
-            .update(updatedData)
-            .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'cars', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'cars', updatedData, id));
-        }
-      },
-      deleteCar: (id) => {
-        set((state) => ({ cars: state.cars.filter((c) => c.id !== id) }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('cars')
-            .delete()
-            .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'cars', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'cars', null, id));
-        }
-      },
-
-      // CAR RESERVATIONS
-      carReservations: [],
-      addCarReservation: (res) => {
-        const newRes = normalizeOptionalReferences({
-          ...res,
-          id: Date.now().toString() + Math.random().toString(36).slice(2, 7)
-        });
-        set((state) => ({ carReservations: [...state.carReservations, newRes] }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('car_reservations')
-            .insert([newRes])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'car_reservations', newRes))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'car_reservations', newRes));
-        }
-      },
-      updateCarReservation: (id, updatedData) => {
-        const sanitizedUpdate = normalizeOptionalReferences(updatedData);
-        set((state) => ({
-          carReservations: state.carReservations.map((r) => (r.id === id ? { ...r, ...sanitizedUpdate } : r))
-        }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('car_reservations')
-            .update(sanitizedUpdate)
-            .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'car_reservations', sanitizedUpdate, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'car_reservations', sanitizedUpdate, id));
-        }
-      },
-      deleteCarReservation: (id) => {
-        set((state) => ({ carReservations: state.carReservations.filter((r) => r.id !== id) }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('car_reservations')
-            .delete()
-            .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'car_reservations', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'car_reservations', null, id));
-        }
-      },
-
-      // TOURS
-      tours: DEFAULT_TOURS,
-      addTour: (tour) => {
-        const newTour = { ...tour, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
-        set((state) => ({ tours: [...state.tours, newTour] }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('tours')
-            .insert([newTour])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'tours', newTour))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'tours', newTour));
-        }
-      },
-      updateTour: (id, updatedData) => {
-        set((state) => ({ tours: state.tours.map((t) => (t.id === id ? { ...t, ...updatedData } : t)) }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('tours')
-            .update(updatedData)
-            .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'tours', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'tours', updatedData, id));
-        }
-      },
-      deleteTour: (id) => {
-        set((state) => ({ tours: state.tours.filter((t) => t.id !== id) }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('tours')
-            .delete()
-            .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'tours', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'tours', null, id));
-        }
-      },
-
-      // TOUR RESERVATIONS
-      tourReservations: [],
-      addTourReservation: (res) => {
-        const newRes = { ...res, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
-        set((state) => ({ tourReservations: [...state.tourReservations, newRes] }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('tour_reservations')
-            .insert([newRes])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'tour_reservations', newRes))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'tour_reservations', newRes));
-        }
-      },
-      updateTourReservation: (id, updatedData) => {
-        set((state) => ({
-          tourReservations: state.tourReservations.map((r) => (r.id === id ? { ...r, ...updatedData } : r))
-        }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('tour_reservations')
-            .update(updatedData)
-            .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'tour_reservations', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'tour_reservations', updatedData, id));
-        }
-      },
-      deleteTourReservation: (id) => {
-        set((state) => ({ tourReservations: state.tourReservations.filter((r) => r.id !== id) }));
-
-        const sb = getSupabase(get().syncConfig);
-        if (sb) {
-          sb.from('tour_reservations')
-            .delete()
-            .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'tour_reservations', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'tour_reservations', null, id));
-        }
-      },
-
-      // REFERRERS (Agencias/Clientes)
       referrers: [],
       addReferrer: (referrer) => {
-        const newRef = { ...referrer, id: Date.now().toString() + Math.random().toString(36).substr(2, 5) };
-        set((state) => ({ referrers: [...state.referrers, newRef] }));
+        const previousReferrers = get().referrers;
+        const newRef = { ...referrer, id: Date.now().toString() + Math.random().toString(36).slice(2, 7) };
+        set({ referrers: [...previousReferrers, newRef] });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ referrers: previousReferrers });
           sb.from('referrers')
             .insert([newRef])
-            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'referrers', newRef))
-            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'referrers', newRef));
+            .then(({ error }) => get().handleMutationResponse(error, 'INSERT', 'referrers', newRef, null, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'INSERT', 'referrers', newRef, null, rollback));
         }
 
         return newRef.id;
       },
       updateReferrer: (id, updatedData) => {
-        set((state) => ({
-          referrers: state.referrers.map((r) => (r.id === id ? { ...r, ...updatedData } : r))
-        }));
+        const previousReferrers = get().referrers;
+        set({
+          referrers: previousReferrers.map((r) => (r.id === id ? { ...r, ...updatedData } : r))
+        });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ referrers: previousReferrers });
           sb.from('referrers')
             .update(updatedData)
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'referrers', updatedData, id))
-            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'referrers', updatedData, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'UPDATE', 'referrers', updatedData, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'UPDATE', 'referrers', updatedData, id, rollback));
         }
       },
       deleteReferrer: (id) => {
-        set((state) => ({ referrers: state.referrers.filter((r) => r.id !== id) }));
+        const previousReferrers = get().referrers;
+        set({ referrers: previousReferrers.filter((r) => r.id !== id) });
 
         const sb = getSupabase(get().syncConfig);
         if (sb) {
+          const rollback = () => set({ referrers: previousReferrers });
           sb.from('referrers')
             .delete()
             .eq('id', id)
-            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'referrers', null, id))
-            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'referrers', null, id));
+            .then(({ error }) => get().handleMutationResponse(error, 'DELETE', 'referrers', null, id, rollback))
+            .catch((e) => get().handleMutationResponse(e, 'DELETE', 'referrers', null, id, rollback));
         }
       },
 
-      // Sync Configurations
       syncConfig: {
         supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
-        supabaseKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
-        googleClientId: ''
+        supabaseKey: import.meta.env.VITE_SUPABASE_ANON_KEY || ''
       },
       updateSyncConfig: (newConfig) =>
         set((state) => ({
           syncConfig: { ...state.syncConfig, ...newConfig }
         })),
 
-      // Auth State
       user: null,
       session: null,
       authError: null,
@@ -588,7 +413,6 @@ export const useStore = create(
       login: async (email, password) => {
         const sb = getSupabase(get().syncConfig);
 
-        // Modo demo local estrictamente restringido a desarrollo con bandera explícita
         if (!sb) {
           const allowLocalDemo =
             import.meta.env.DEV && import.meta.env.VITE_ALLOW_LOCAL_DEMO === 'true';
@@ -641,8 +465,6 @@ export const useStore = create(
           session: null,
           authError: null,
           reservations: [],
-          carReservations: [],
-          tourReservations: [],
           referrers: [],
           adminNotifications: [],
           offlineQueue: []
@@ -693,8 +515,6 @@ export const useStore = create(
                 session: null,
                 user: null,
                 reservations: [],
-                carReservations: [],
-                tourReservations: [],
                 referrers: [],
                 adminNotifications: []
               });
@@ -706,13 +526,11 @@ export const useStore = create(
         }
       },
 
-      // Pull from Supabase
       fetchFromSupabase: async () => {
         const sb = getSupabase(get().syncConfig);
         if (!sb) return;
 
         try {
-          // 0. Configuración global (app_settings)
           const { data: settingsData, error: settingsError } = await sb
             .from('app_settings')
             .select('*')
@@ -744,30 +562,11 @@ export const useStore = create(
           if (resError) console.error('Error al obtener reservas:', resError);
           else if (resData) set({ reservations: resData });
 
-          const { data: carsData, error: carsError } = await sb.from('cars').select('*');
-          if (carsError) console.error('Error cars:', carsError);
-          else if (carsData) set({ cars: carsData });
-
-          const { data: carResData, error: carResError } = await sb.from('car_reservations').select('*');
-          if (carResError) console.error('Error car reservations:', carResError);
-          else if (carResData) set({ carReservations: carResData });
-
-          const { data: toursData, error: toursError } = await sb.from('tours').select('*');
-          if (toursError && toursError.code !== 'PGRST205' && toursError.code !== '42P01') {
-            console.warn('Info tours:', toursError.message);
-          } else if (toursData) set({ tours: toursData });
-
-          const { data: tourResData, error: tourResError } = await sb.from('tour_reservations').select('*');
-          if (tourResError && tourResError.code !== 'PGRST205' && tourResError.code !== '42P01') {
-            console.warn('Info tour reservations:', tourResError.message);
-          } else if (tourResData) set({ tourReservations: tourResData });
-
           const { data: refData, error: refError } = await sb.from('referrers').select('*');
           if (refError && refError.code !== 'PGRST205' && refError.code !== '42P01') {
             console.error('Error referrers:', refError);
           } else if (refData) set({ referrers: refData });
 
-          // Notificaciones internas desde la web pública
           const { data: notifData, error: notifError } = await sb
             .from('admin_notifications')
             .select('*')
@@ -784,37 +583,18 @@ export const useStore = create(
         }
       },
 
-      // Realtime Sync
       initRealtimeSubscription: () => {
         const sb = getSupabase(get().syncConfig);
         if (!sb) return null;
 
         const handleRealtimeEvent = (table, stateKey) => (payload) => {
-          if (payload.eventType === 'INSERT') {
+          if (payload.eventType === 'INSERT' && table === 'reservations') {
             const clientName = payload.new?.clientName || payload.new?.client_name || 'Nuevo cliente';
-            let msgTitle = '🔔 Nueva Actividad en Cabañas Manuara';
-            let msgBody = `Se ha registrado un nuevo elemento en ${table}.`;
-            let shouldNotify = false;
-
-            if (table === 'reservations') {
-              msgTitle = '🏡 Nueva Reserva de Cabaña';
-              msgBody = `${clientName} ha realizado una ${payload.new?.status === 'pending' ? 'pre-reserva web pendiente' : 'reserva'}.`;
-              shouldNotify = true;
-            } else if (table === 'car_reservations') {
-              msgTitle = '🚗 Nueva Reserva de Vehículo';
-              msgBody = `${clientName} ha reservado un vehículo.`;
-              shouldNotify = true;
-            } else if (table === 'tour_reservations') {
-              msgTitle = '🗿 Nueva Reserva de Tour';
-              msgBody = `${clientName} ha reservado una excursión.`;
-              shouldNotify = true;
-            }
-
-            if (shouldNotify) {
-              import('../utils/notifications').then(({ sendNativeNotification }) => {
-                sendNativeNotification(msgTitle, msgBody);
-              });
-            }
+            const msgTitle = '🏡 Nueva Reserva de Cabaña';
+            const msgBody = `${clientName} ha realizado una ${payload.new?.status === 'pending' ? 'pre-reserva web pendiente' : 'reserva'}.`;
+            import('../utils/notifications').then(({ sendNativeNotification }) => {
+              sendNativeNotification(msgTitle, msgBody);
+            });
           }
 
           set((state) => {
@@ -843,10 +623,6 @@ export const useStore = create(
           .channel('admin-panel-all')
           .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, handleRealtimeEvent('reservations', 'reservations'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'cabins' }, handleRealtimeEvent('cabins', 'cabins'))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'cars' }, handleRealtimeEvent('cars', 'cars'))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'car_reservations' }, handleRealtimeEvent('car_reservations', 'carReservations'))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'tours' }, handleRealtimeEvent('tours', 'tours'))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'tour_reservations' }, handleRealtimeEvent('tour_reservations', 'tourReservations'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'referrers' }, handleRealtimeEvent('referrers', 'referrers'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_notifications' }, handleRealtimeEvent('admin_notifications', 'adminNotifications'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, (payload) => {
@@ -874,7 +650,6 @@ export const useStore = create(
     }),
     {
       name: ADMIN_STORAGE_KEY,
-      // Persistir solo preferencias no sensibles y cola offline; nunca PII, sesiones ni claves API.
       partialize: (state) => ({
         businessConfig: state.businessConfig,
         prices: state.prices,

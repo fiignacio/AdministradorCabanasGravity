@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo } from 'react';
-import { Download, Calendar, Users, Car, Moon, Sun } from 'lucide-react';
+import { Download, Calendar, Users, Moon, Sun } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import { format, differenceInDays, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -16,7 +16,7 @@ import {
 import './QuoteGenerator.css';
 
 export default function QuoteGenerator() {
-  const { prices, seasonConfig, discountConfig, cars } = useStore();
+  const { prices, seasonConfig, discountConfig } = useStore();
 
   
   const [dateMode, setDateMode] = useState('dates'); // 'dates' | 'season'
@@ -31,18 +31,6 @@ export default function QuoteGenerator() {
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
   const [babies, setBabies] = useState(0);
-
-  const activeCars = useMemo(() => (cars || []).filter((car) => car.isActive !== false), [cars]);
-  const [includeCar, setIncludeCar] = useState(false);
-  const [selectedCarId, setSelectedCarId] = useState('');
-  const [carDays, setCarDays] = useState(1);
-
-  const selectedCar = useMemo(() => {
-    if (selectedCarId) {
-      return activeCars.find((car) => String(car.id) === String(selectedCarId)) || activeCars[0] || null;
-    }
-    return activeCars[0] || null;
-  }, [activeCars, selectedCarId]);
 
   const invoiceRef = useRef(null);
 
@@ -95,20 +83,7 @@ export default function QuoteGenerator() {
     });
   }, [dateMode, startDate, endDate, nights, adults, children, isHighSeason, prices, seasonConfig, discountConfig]);
 
-  // Extra Car basado en catálogo real de vehículos en Supabase
-  const carPricePerDay = useMemo(() => {
-    if (selectedCar) {
-      const hasPromo =
-        Number(selectedCar.promoThresholdDays || 0) > 0 &&
-        carDays >= Number(selectedCar.promoThresholdDays) &&
-        Number(selectedCar.promoDailyRate || 0) > 0;
-      return hasPromo ? Number(selectedCar.promoDailyRate) : Number(selectedCar.dailyRate || 0);
-    }
-    return carDays >= 3 ? 40000 : 45000;
-  }, [selectedCar, carDays]);
-  const totalCar = includeCar ? carDays * carPricePerDay : 0;
-
-  const grandTotal = subtotal + totalCar;
+  const grandTotal = subtotal;
 
 
   const formatCurrency = (value) => {
@@ -378,61 +353,6 @@ export default function QuoteGenerator() {
               </div>
             </div>
           </div>
-
-          <div className="card glass-panel">
-            <h2>Servicios Extra</h2>
-            
-            <div style={{ marginTop: '1rem' }}>
-              <div className="form-group checkbox-group" style={{ background: includeCar ? 'rgba(var(--primary-color-rgb), 0.1)' : 'transparent', padding: '1rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', margin: 0 }}>
-                  <input 
-                    type="checkbox" 
-                    checked={includeCar} 
-                    onChange={(e) => setIncludeCar(e.target.checked)}
-                  />
-                  <Car size={20} color="var(--primary-color)"/>
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <strong>Arriendo de Vehículo</strong>
-                    <span className="text-secondary" style={{ fontSize: '0.85rem' }}>{formatCurrency(carPricePerDay)} por día</span>
-                  </div>
-                </label>
-
-                {includeCar && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem', paddingLeft: '2rem' }}>
-                    {activeCars.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.9rem', fontWeight: '500' }}>Vehículo:</span>
-                        <select
-                          className="form-input"
-                          style={{ width: 'auto', minWidth: '180px', padding: '0.45rem 0.6rem' }}
-                          value={selectedCar?.id || ''}
-                          onChange={(e) => setSelectedCarId(e.target.value)}
-                        >
-                          {activeCars.map((car) => (
-                            <option key={car.id} value={car.id}>
-                              {car.name} ({formatCurrency(car.dailyRate)}/día)
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{ fontSize: '0.9rem', fontWeight: '500' }}>Cantidad de días:</span>
-                      <input 
-                        type="number" 
-                        min="1" 
-                        value={carDays} 
-                        onChange={(e) => setCarDays(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                        className="form-input"
-                        style={{ width: '80px', padding: '0.5rem' }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
         </div>
 
         {/* Right Panel: PDF Preview */}
@@ -495,19 +415,6 @@ export default function QuoteGenerator() {
                   <div className="invoice-detail-row">
                     <span>{babies}x Bebés (Gratis):</span>
                     <span>$0</span>
-                  </div>
-                )}
-
-                {includeCar && (
-                  <div style={{ marginTop: '1rem' }}>
-                    <div className="invoice-section-title">EXTRAS</div>
-                    <div className="invoice-detail-row">
-                      <span>
-                        Arriendo {selectedCar ? selectedCar.name : 'Vehículo'} ({carDays}{' '}
-                        {carDays === 1 ? 'día' : 'días'}):
-                      </span>
-                      <span>{formatCurrency(totalCar)}</span>
-                    </div>
                   </div>
                 )}
               </div>

@@ -5,7 +5,6 @@ import SiteHeader from '../components/SiteHeader';
 import HeroSection from '../components/HeroSection';
 import HospitalitySection from '../components/HospitalitySection';
 import CabinsSection from '../components/CabinsSection';
-import MobilitySection from '../components/MobilitySection';
 import BookingSection from '../components/BookingSection';
 import LocationSection from '../components/LocationSection';
 import FaqSection from '../components/FaqSection';
@@ -14,10 +13,10 @@ import BookingRequestDialog from '../components/BookingRequestDialog';
 import './PublicAvailability.css';
 
 /**
- * Public landing page and real-time availability/booking portal for Cabañas Manuara.
+ * Public landing page and real-time cabin availability/booking portal for Cabañas Manuara.
  */
 export default function PublicAvailability() {
-  const { businessConfig, cabins, cars, tours } = usePublicStore();
+  const { businessConfig, cabins } = usePublicStore();
   const dialogRef = useRef(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [liveStatus, setLiveStatus] = useState('');
@@ -82,7 +81,6 @@ export default function PublicAvailability() {
         <HeroSection />
         <HospitalitySection brandName={brandName} />
         <CabinsSection cabins={cabins} onSelectCabin={handleSelectCabin} />
-        <MobilitySection cars={cars} tours={tours} />
         <BookingSection quote={quote} brandName={brandName} />
         <LocationSection brandName={brandName} />
         <FaqSection />

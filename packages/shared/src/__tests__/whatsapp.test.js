@@ -3,8 +3,8 @@ import {
   formatWhatsAppNumber,
   generateWhatsAppLink,
   generateCabinMessage,
-  generateCarMessage,
-  generateTourMessage,
+  generateQuoteMessage,
+  generateInvitationMessage,
   generatePublicRequestMessage
 } from '../whatsapp.js';
 
@@ -17,7 +17,7 @@ describe('whatsapp utilities', () => {
     expect(generateWhatsAppLink('', 'Hola')).toBe('');
   });
 
-  it('generates cabin-specific messages (never car rental text) for all templates', () => {
+  it('generates cabin-specific messages for all templates', () => {
     const reservation = {
       clientName: 'Camila Rapa',
       startDate: '2026-11-01',
@@ -28,7 +28,6 @@ describe('whatsapp utilities', () => {
 
     const confirmMsg = generateCabinMessage(reservation, 'Cabaña Grande', 'confirmation');
     expect(confirmMsg).toContain('estadía en *Cabaña Grande*');
-    expect(confirmMsg).not.toContain('arriendo del vehículo');
     expect(confirmMsg).toContain('Saldo pendiente');
 
     expect(generateCabinMessage(reservation, 'Cabaña Grande', 'checkin')).toContain('Aeropuerto Mataveri');
@@ -36,20 +35,9 @@ describe('whatsapp utilities', () => {
     expect(generateCabinMessage(reservation, 'Cabaña Grande', 'payment')).toContain('120.000');
   });
 
-  it('generates car, tour, and public booking request messages with Cabañas Manuara branding', () => {
-    const carMsg = generateCarMessage(
-      { clientName: 'Luis', startDate: '2026-11-01', endDate: '2026-11-03', totalCost: 90000 },
-      'Suzuki Jimny'
-    );
-    expect(carMsg).toContain('Cabañas Manuara');
-    expect(carMsg).toContain('Suzuki Jimny');
-
-    const tourMsg = generateTourMessage(
-      { clientName: 'Ana', date: '2026-11-02', time: '09:00', paxCount: 3, totalCost: 195000 },
-      'Tour Rapa Nui',
-      'reminder'
-    );
-    expect(tourMsg).toContain('Tour Rapa Nui');
+  it('generates quote, invitation, and public booking request messages with Cabañas Manuara branding', () => {
+    expect(generateQuoteMessage('Luis', 'https://signed.example/q.pdf')).toContain('Cabañas Manuara');
+    expect(generateInvitationMessage('Ana', 'https://signed.example/inv.pdf')).toContain('Carta de Invitación');
 
     const reqMsg = generatePublicRequestMessage({
       clientName: 'Carlos',
@@ -61,8 +49,6 @@ describe('whatsapp utilities', () => {
       adults: 2,
       childrenCount: 1,
       babiesCount: 0,
-      carName: null,
-      carDays: 0,
       grandTotal: 225000,
       deposit50: 112500,
       notes: 'Vuelo LA841'

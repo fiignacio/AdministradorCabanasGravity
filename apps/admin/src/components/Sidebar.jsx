@@ -3,11 +3,9 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   CalendarDays,
-  Compass,
   BookOpen,
   BarChart3,
-  Car,
-  Settings,
+  Home,
   Calculator,
   Users,
   RefreshCw,
@@ -43,13 +41,9 @@ const Sidebar = ({ onClose }) => {
   const allMenuItems = [
     { path: '/admin/dashboard', name: 'Dashboard', icon: <LayoutDashboard size={20} />, enabled: true },
     { path: '/admin/calendar', name: 'Cal. Cabañas', icon: <CalendarDays size={20} />, enabled: true },
-    { path: '/admin/cars-calendar', name: 'Cal. Vehículos', icon: <Car size={20} />, enabled: true },
-    { path: '/admin/tours-calendar', name: 'Cal. Tours', icon: <Compass size={20} />, enabled: true },
     { path: '/admin/reservations', name: 'Reservas Cabañas', icon: <BookOpen size={20} />, enabled: true },
     { path: '/admin/reports', name: 'Reportes', icon: <BarChart3 size={20} />, enabled: true },
     { path: '/admin/referrers', name: 'Referidos / Agencias', icon: <Users size={20} />, enabled: true },
-    { path: '/admin/cars-settings', name: 'Flota Vehículos', icon: <Settings size={20} />, enabled: true },
-    { path: '/admin/tours-settings', name: 'Conf. Tours', icon: <Settings size={20} />, enabled: true },
     { path: '/admin/settings', name: 'Personalización', icon: <Palette size={20} />, enabled: true },
     { path: '/admin/tools/quote', name: 'Cotizador', icon: <Calculator size={20} />, enabled: FEATURES.showQuote },
     { path: '/admin/tools/passengers', name: 'Pasajeros', icon: <Users size={20} />, enabled: FEATURES.showPassengers },
@@ -74,7 +68,7 @@ const Sidebar = ({ onClose }) => {
             style={{ width: 36, height: 36, objectFit: 'contain', borderRadius: '8px', flexShrink: 0 }}
           />
         ) : (
-          <Car className="logo-icon" size={28} style={{ color: businessConfig?.primaryColor || 'var(--accent-primary)' }} />
+          <Home className="logo-icon" size={28} style={{ color: businessConfig?.primaryColor || 'var(--accent-primary)' }} />
         )}
         <h2 style={{ fontSize: '1.1rem', wordBreak: 'break-word', margin: 0 }}>
           {businessConfig?.businessName || 'Cabañas Manuara'}
@@ -106,7 +100,6 @@ const Sidebar = ({ onClose }) => {
             </NavLink>
           ))}
 
-          {/* Enlace externo al Sitio Web Público separado */}
           <a
             href={PUBLIC_SITE_URL}
             target="_blank"

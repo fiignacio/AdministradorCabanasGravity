@@ -8,29 +8,18 @@ const Dashboard = () => {
   const {
     reservations,
     cabins,
-    carReservations,
     updateReservation,
-    deleteReservation,
-    updateCarReservation,
-    deleteCarReservation
+    deleteReservation
   } = useStore();
   const now = new Date();
 
   const handleApproveWebRequest = (req) => {
     updateReservation(req.id, { status: 'confirmed' });
-    const linkedCars = (carReservations || []).filter(
-      (cr) => cr.linkedCabinReservationId === req.id && cr.status === 'pending'
-    );
-    linkedCars.forEach((cr) => updateCarReservation(cr.id, { status: 'confirmed' }));
   };
 
   const handleRejectWebRequest = (req) => {
     if (window.confirm('¿Rechazar esta solicitud de reserva?')) {
       deleteReservation(req.id);
-      const linkedCars = (carReservations || []).filter(
-        (cr) => cr.linkedCabinReservationId === req.id
-      );
-      linkedCars.forEach((cr) => deleteCarReservation(cr.id));
     }
   };
   

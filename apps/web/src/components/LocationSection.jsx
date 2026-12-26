@@ -39,7 +39,7 @@ export default function LocationSection({ brandName }) {
           <dl className="proximity-ledger">
             <div className="proximity-row">
               <dt><Plane size={18} aria-hidden="true" /><span>Aeropuerto Mataveri</span></dt>
-              <dd>A 3 minutos en vehículo, con traslado gratuito incluido.</dd>
+              <dd>A 3 minutos del recinto, con traslado gratuito incluido.</dd>
             </div>
             <div className="proximity-row">
               <dt><MapPin size={18} aria-hidden="true" /><span>Caleta Hanga Piko</span></dt>

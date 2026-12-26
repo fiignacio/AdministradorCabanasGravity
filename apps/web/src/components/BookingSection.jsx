@@ -1,17 +1,14 @@
-import { useId } from 'react';
 import { format, addDays, parseISO } from 'date-fns';
 import { CheckCircle2, AlertCircle, Send, ShieldCheck, Moon, Info } from 'lucide-react';
 import { getHighSeasonText, getLowSeasonText } from '@cabanas/shared';
 
 /**
- * Interactive real-time availability and pricing calculator section.
+ * Interactive real-time cabin availability and pricing calculator section.
  */
 export default function BookingSection({ quote, brandName }) {
-  const carHintId = useId();
   const {
     today,
     cabins,
-    cars,
     seasonConfig,
     dateMode,
     setDateMode,
@@ -35,28 +32,12 @@ export default function BookingSection({ quote, brandName }) {
     totalGuests,
     selectedCabinId,
     setSelectedCabinId,
-    selectedCarId,
-    setSelectedCarId,
-    carRentalMode,
-    setCarRentalMode,
-    carStartDateStr,
-    setCarStartDateStr,
-    carEndDateStr,
-    setCarEndDateStr,
-    carSDate,
-    carEffectiveStartStr,
-    carEffectiveEndStr,
-    carDays,
     isHighSeason,
     isCabinAvailable,
-    isCarAvailable,
     activeCabin,
     activeCabinIsAvailable,
     activeCabinExceedsCapacity,
     cabinTotalCost,
-    activeCar,
-    activeCarIsAvailable,
-    carTotalCost,
     grandTotal,
     deposit50,
     clientName,
@@ -120,14 +101,7 @@ export default function BookingSection({ quote, brandName }) {
                       if (!newStart) return;
                       setStartDateStr(newStart);
                       if (newStart >= endDateStr) {
-                        const newEnd = format(addDays(parseISO(newStart), 1), 'yyyy-MM-dd');
-                        setEndDateStr(newEnd);
-                        if (carRentalMode === 'stay') {
-                          setCarStartDateStr(newStart);
-                          setCarEndDateStr(newEnd);
-                        }
-                      } else if (carRentalMode === 'stay') {
-                        setCarStartDateStr(newStart);
+                        setEndDateStr(format(addDays(parseISO(newStart), 1), 'yyyy-MM-dd'));
                       }
                     }}
                   />
@@ -142,10 +116,7 @@ export default function BookingSection({ quote, brandName }) {
                     value={endDateStr}
                     min={format(addDays(sDate, 1), 'yyyy-MM-dd')}
                     onChange={(e) => {
-                      const newEnd = e.target.value;
-                      if (!newEnd) return;
-                      setEndDateStr(newEnd);
-                      if (carRentalMode === 'stay') setCarEndDateStr(newEnd);
+                      if (e.target.value) setEndDateStr(e.target.value);
                     }}
                   />
                 </div>
@@ -292,113 +263,6 @@ export default function BookingSection({ quote, brandName }) {
               </div>
             )}
           </div>
-
-          <hr className="editorial-rule" />
-
-          <div className="booking-step">
-            <h3 className="step-heading">
-              <span className="step-index">3</span>
-              <span>Arriendo de vehículo (opcional)</span>
-            </h3>
-
-            {cars.length > 0 ? (
-              <div className="field">
-                <label htmlFor="car-select" className="field-label">Agregar vehículo a tu estadía</label>
-                <span id={carHintId} className="field-hint">
-                  La disponibilidad final del vehículo se confirma junto a tu solicitud.
-                </span>
-                <select
-                  id="car-select"
-                  className="field-input"
-                  aria-describedby={carHintId}
-                  value={selectedCarId}
-                  onChange={(e) => setSelectedCarId(e.target.value)}
-                >
-                  <option value="none">Sin arriendo de vehículo</option>
-                  {cars.map((car) => {
-                    const avail = isCarAvailable(car.id, carEffectiveStartStr, carEffectiveEndStr);
-                    return (
-                      <option key={car.id} value={car.id} disabled={!avail}>
-                        {car.name} — ${Number(car.dailyRate || 0).toLocaleString('es-CL')}/día
-                        {avail ? ' (Disponible)' : ' (Ocupado en esas fechas)'}
-                      </option>
-                    );
-                  })}
-                </select>
-
-                {selectedCarId !== 'none' && (
-                  <div className="car-dates-box">
-                    <fieldset className="radio-group">
-                      <legend className="field-label">Período del vehículo</legend>
-                      <div className="radio-options">
-                        <label className="radio-option">
-                          <input type="radio" name="carMode" value="stay" checked={carRentalMode === 'stay'} onChange={() => setCarRentalMode('stay')} />
-                          <span>Toda la estadía ({nights} {nights === 1 ? 'día' : 'días'})</span>
-                        </label>
-                        <label className="radio-option">
-                          <input
-                            type="radio"
-                            name="carMode"
-                            value="custom"
-                            checked={carRentalMode === 'custom'}
-                            onChange={() => {
-                              setCarRentalMode('custom');
-                              setCarStartDateStr(startDateStr);
-                              setCarEndDateStr(endDateStr);
-                            }}
-                          />
-                          <span>Fechas específicas</span>
-                        </label>
-                      </div>
-                    </fieldset>
-
-                    {carRentalMode === 'custom' && (
-                      <div className="field-pair">
-                        <div className="field">
-                          <label htmlFor="car-start" className="field-label">Retiro del vehículo</label>
-                          <input
-                            id="car-start"
-                            type="date"
-                            className="field-input"
-                            value={carStartDateStr}
-                            min={today}
-                            onChange={(e) => {
-                              const newCarStart = e.target.value;
-                              if (!newCarStart) return;
-                              setCarStartDateStr(newCarStart);
-                              if (newCarStart >= carEndDateStr) {
-                                setCarEndDateStr(format(addDays(parseISO(newCarStart), 1), 'yyyy-MM-dd'));
-                              }
-                            }}
-                          />
-                        </div>
-                        <div className="field">
-                          <label htmlFor="car-end" className="field-label">Devolución del vehículo</label>
-                          <input
-                            id="car-end"
-                            type="date"
-                            className="field-input"
-                            value={carEndDateStr}
-                            min={format(addDays(carSDate, 1), 'yyyy-MM-dd')}
-                            onChange={(e) => { if (e.target.value) setCarEndDateStr(e.target.value); }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {activeCar && !activeCarIsAvailable && (
-                      <p className="inline-error" role="alert">
-                        <AlertCircle size={16} aria-hidden="true" />
-                        <span>{activeCar.name} ya está reservado para las fechas indicadas.</span>
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="field-hint">No hay vehículos registrados por el momento.</p>
-            )}
-          </div>
         </div>
 
         <aside className="booking-summary-panel" aria-label="Resumen de cotización">
@@ -416,12 +280,6 @@ export default function BookingSection({ quote, brandName }) {
                 </dt>
                 <dd>${cabinTotalCost.toLocaleString('es-CL')}</dd>
               </div>
-              {activeCar && (
-                <div className="summary-line">
-                  <dt>{activeCar.name} ({carDays} {carDays === 1 ? 'día' : 'días'})</dt>
-                  <dd>${carTotalCost.toLocaleString('es-CL')}</dd>
-                </div>
-              )}
               <div className="summary-line summary-line-muted">
                 <dt>Traslado Aeropuerto Mataveri</dt>
                 <dd>Incluido</dd>
@@ -456,10 +314,7 @@ export default function BookingSection({ quote, brandName }) {
               className="btn-booking-submit"
               onClick={handleOpenRequestModal}
               disabled={
-                dateMode === 'dates' &&
-                (!activeCabinIsAvailable ||
-                  activeCabinExceedsCapacity ||
-                  (selectedCarId !== 'none' && !activeCarIsAvailable))
+                dateMode === 'dates' && (!activeCabinIsAvailable || activeCabinExceedsCapacity)
               }
             >
               <Send size={18} aria-hidden="true" />

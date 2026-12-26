@@ -8,9 +8,7 @@ import {
   DEFAULT_PRICES,
   DEFAULT_SEASON_CONFIG,
   DEFAULT_DISCOUNT_CONFIG,
-  DEFAULT_CABINS,
-  DEFAULT_CARS,
-  DEFAULT_TOURS
+  DEFAULT_CABINS
 } from '@cabanas/shared';
 
 const normalizeSlotRow = (row) => ({
@@ -28,12 +26,9 @@ export const usePublicStore = create((set, get) => ({
   discountConfig: { ...DEFAULT_DISCOUNT_CONFIG },
 
   cabins: DEFAULT_CABINS,
-  cars: DEFAULT_CARS,
-  tours: DEFAULT_TOURS,
 
-  // Solo rangos de fechas ocupadas (sin nombres, teléfonos ni datos personales)
+  // Solo rangos de fechas ocupadas de cabañas (sin nombres, teléfonos ni datos personales)
   occupiedCabinSlots: [],
-  occupiedCarSlots: [],
 
   isLoading: false,
   isConnected: false,
@@ -44,9 +39,7 @@ export const usePublicStore = create((set, get) => ({
       businessConfig: row.business_config
         ? { ...state.businessConfig, ...row.business_config }
         : state.businessConfig,
-      prices: row.prices
-        ? { ...state.prices, ...row.prices }
-        : state.prices,
+      prices: row.prices ? { ...state.prices, ...row.prices } : state.prices,
       seasonConfig: row.season_config
         ? { ...state.seasonConfig, ...row.season_config }
         : state.seasonConfig,
@@ -63,7 +56,6 @@ export const usePublicStore = create((set, get) => ({
     set({ isLoading: true });
 
     try {
-      // 1. Configuración global (tarifas, temporadas, descuentos, marca)
       const { data: settingsData, error: settingsError } = await sb
         .from('app_settings')
         .select('*')
@@ -74,7 +66,6 @@ export const usePublicStore = create((set, get) => ({
         get().applySettingsRow(settingsData);
       }
 
-      // 2. Catálogo de cabañas
       const { data: cabinsData, error: cabinsError } = await sb
         .from('cabins')
         .select('id, name, type, "maxCapacity", color');
@@ -82,32 +73,14 @@ export const usePublicStore = create((set, get) => ({
         set({ cabins: cabinsData });
       }
 
-      // 3. Catálogo de vehículos activos
-      const { data: carsData, error: carsError } = await sb
-        .from('cars')
-        .select('id, name, plate, "dailyRate", color, "isActive", "promoThresholdDays", "promoDailyRate"');
-      if (!carsError && carsData) {
-        set({ cars: carsData.filter((c) => c.isActive !== false) });
-      }
-
-      // 4. Catálogo de tours activos (opcional)
-      const { data: toursData, error: toursError } = await sb
-        .from('tours')
-        .select('id, name, description, price, duration, "maxCapacity", color, "isActive"');
-      if (!toursError && toursData) {
-        set({ tours: toursData.filter((t) => t.isActive !== false) });
-      }
-
-      // 5. Disponibilidad pública segura sin PII (tabla availability_slots)
       const { data: slotsData, error: slotsError } = await sb
         .from('availability_slots')
-        .select('id, resource_type, resource_id, start_date, end_date');
+        .select('id, resource_type, resource_id, start_date, end_date')
+        .eq('resource_type', 'cabin');
 
       if (!slotsError && slotsData) {
-        const normalized = slotsData.map(normalizeSlotRow);
         set({
-          occupiedCabinSlots: normalized.filter((s) => s.resourceType === 'cabin'),
-          occupiedCarSlots: normalized.filter((s) => s.resourceType === 'car'),
+          occupiedCabinSlots: slotsData.map(normalizeSlotRow),
           isConnected: true
         });
       } else if (slotsError) {
@@ -157,35 +130,15 @@ export const usePublicStore = create((set, get) => ({
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'cars' },
-        (payload) => {
-          set((state) => {
-            if (payload.eventType === 'DELETE' || payload.new?.isActive === false) {
-              const targetId = payload.old?.id || payload.new?.id;
-              return { cars: removeItem(state.cars, targetId) };
-            }
-            return { cars: upsertItem(state.cars, payload.new) };
-          });
-        }
-      )
-      .on(
-        'postgres_changes',
         { event: '*', schema: 'public', table: 'availability_slots' },
         (payload) => {
           set((state) => {
             if (payload.eventType === 'DELETE') {
-              const oldId = payload.old.id;
-              return {
-                occupiedCabinSlots: removeItem(state.occupiedCabinSlots, oldId),
-                occupiedCarSlots: removeItem(state.occupiedCarSlots, oldId)
-              };
+              return { occupiedCabinSlots: removeItem(state.occupiedCabinSlots, payload.old.id) };
             }
             const slot = normalizeSlotRow(payload.new);
             if (slot.resourceType === 'cabin') {
               return { occupiedCabinSlots: upsertItem(state.occupiedCabinSlots, slot) };
-            }
-            if (slot.resourceType === 'car') {
-              return { occupiedCarSlots: upsertItem(state.occupiedCarSlots, slot) };
             }
             return {};
           });
@@ -203,7 +156,7 @@ export const usePublicStore = create((set, get) => ({
   },
 
   /**
-   * Envía una pre-reserva siempre en estado 'pending' (requiere aprobación manual en Admin).
+   * Envía una pre-reserva de cabaña siempre en estado 'pending' (requiere aprobación manual en Admin).
    */
   submitBookingRequest: async (rawPayload) => {
     const validation = validateWithSchema(publicBookingRequestSchema, rawPayload);
@@ -222,14 +175,7 @@ export const usePublicStore = create((set, get) => ({
       babiesCount,
       totalCost,
       depositAmount,
-      notes,
-      carId,
-      carStartDate,
-      carEndDate,
-      carTotalCost,
-      carDepositAmount,
-      notificationTitle,
-      notificationMessage
+      notes
     } = validation.data;
 
     const sb = getSupabase();
@@ -241,35 +187,18 @@ export const usePublicStore = create((set, get) => ({
           error: 'El sistema de reservas no está disponible temporalmente. Contáctanos por WhatsApp.'
         };
       }
-      // Modo demo local únicamente en desarrollo sin variables de Supabase configuradas
       const demoId = `demo-${Date.now()}`;
       set((state) => ({
-        occupiedCabinSlots: cabinId
-          ? [
-              ...state.occupiedCabinSlots,
-              { id: `cabin:${demoId}`, resourceType: 'cabin', resourceId: String(cabinId), startDate, endDate }
-            ]
-          : state.occupiedCabinSlots,
-        occupiedCarSlots:
-          carId && carId !== 'none'
-            ? [
-                ...state.occupiedCarSlots,
-                {
-                  id: `car:${demoId}`,
-                  resourceType: 'car',
-                  resourceId: String(carId),
-                  startDate: carStartDate || startDate,
-                  endDate: carEndDate || endDate
-                }
-              ]
-            : state.occupiedCarSlots
+        occupiedCabinSlots: [
+          ...state.occupiedCabinSlots,
+          { id: `cabin:${demoId}`, resourceType: 'cabin', resourceId: String(cabinId), startDate, endDate }
+        ]
       }));
       return { ok: true, data: { cabinReservationId: demoId, status: 'pending' } };
     }
 
-    // 1. Camino seguro principal: RPC atómica en Supabase
     const { data, error } = await sb.rpc('create_public_booking_request', {
-      p_cabin_id: cabinId || null,
+      p_cabin_id: cabinId,
       p_client_name: clientName,
       p_client_phone: clientPhone,
       p_start_date: startDate,
@@ -279,48 +208,24 @@ export const usePublicStore = create((set, get) => ({
       p_babies_count: Number(babiesCount),
       p_total_cost: Number(totalCost),
       p_deposit_amount: Number(depositAmount),
-      p_notes: notes || '',
-      p_car_id: carId && carId !== 'none' ? String(carId) : null,
-      p_car_start_date: carStartDate || startDate,
-      p_car_end_date: carEndDate || endDate,
-      p_car_total_cost: Number(carTotalCost || 0),
-      p_car_deposit_amount: Number(carDepositAmount || 0),
-      p_notification_title: notificationTitle || 'Nueva Solicitud de Reserva Web',
-      p_notification_message: notificationMessage || ''
+      p_notes: notes || ''
     });
 
     if (!error) {
-      // Actualización optimista de slots ocupados
       set((state) => {
-        const nextCabinSlots =
-          cabinId && data?.cabinReservationId
-            ? [
-                ...state.occupiedCabinSlots.filter((s) => s.id !== `cabin:${data.cabinReservationId}`),
-                {
-                  id: `cabin:${data.cabinReservationId}`,
-                  resourceType: 'cabin',
-                  resourceId: String(cabinId),
-                  startDate,
-                  endDate
-                }
-              ]
-            : state.occupiedCabinSlots;
-
-        const nextCarSlots =
-          carId && carId !== 'none' && data?.carReservationId
-            ? [
-                ...state.occupiedCarSlots.filter((s) => s.id !== `car:${data.carReservationId}`),
-                {
-                  id: `car:${data.carReservationId}`,
-                  resourceType: 'car',
-                  resourceId: String(carId),
-                  startDate: carStartDate || startDate,
-                  endDate: carEndDate || endDate
-                }
-              ]
-            : state.occupiedCarSlots;
-
-        return { occupiedCabinSlots: nextCabinSlots, occupiedCarSlots: nextCarSlots };
+        const nextCabinSlots = data?.cabinReservationId
+          ? [
+              ...state.occupiedCabinSlots.filter((s) => s.id !== `cabin:${data.cabinReservationId}`),
+              {
+                id: `cabin:${data.cabinReservationId}`,
+                resourceType: 'cabin',
+                resourceId: String(cabinId),
+                startDate,
+                endDate
+              }
+            ]
+          : state.occupiedCabinSlots;
+        return { occupiedCabinSlots: nextCabinSlots };
       });
       return { ok: true, data };
     }

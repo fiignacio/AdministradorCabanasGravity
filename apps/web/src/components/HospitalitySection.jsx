@@ -11,7 +11,7 @@ export default function HospitalitySection({ brandName }) {
             Un espacio sereno para descansar después de recorrer la isla
           </h2>
           <p className="editorial-body">
-            En {brandName} cuidamos cada detalle de tu llegada: desde el recibimiento en pista con el tradicional collar de flores hasta la coordinación de tu vehículo para explorar Rapa Nui a tu propio ritmo.
+            En {brandName} cuidamos cada detalle de tu llegada: desde el recibimiento en pista con el tradicional collar de flores hasta una estadía cómoda y tranquila en el corazón de Hanga Roa.
           </p>
         </div>
 
@@ -37,9 +37,9 @@ export default function HospitalitySection({ brandName }) {
           <li>
             <span className="ledger-num" aria-hidden="true">03</span>
             <div>
-              <h3>Todo resuelto en un solo lugar</h3>
+              <h3>Atención directa y flexible</h3>
               <p>
-                Suma un vehículo acondicionado para los caminos de la isla o coordina excursiones con guías acreditados directamente con nosotros.
+                Cotiza en vivo sin intermediarios y coordina directamente con administración cada detalle de tu llegada y estadía en la isla.
               </p>
             </div>
           </li>

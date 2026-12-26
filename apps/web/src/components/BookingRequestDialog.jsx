@@ -10,11 +10,9 @@ export default function BookingRequestDialog({ dialogRef, onClose, quote }) {
   const phoneHintId = useId();
   const {
     activeCabin,
-    activeCar,
     sDate,
     eDate,
     nights,
-    carDays,
     grandTotal,
     clientName,
     setClientName,
@@ -105,9 +103,6 @@ export default function BookingRequestDialog({ dialogRef, onClose, quote }) {
                 <dt>Estadía</dt>
                 <dd>{format(sDate, 'dd/MM/yyyy')} al {format(eDate, 'dd/MM/yyyy')} ({nights} {nights === 1 ? 'noche' : 'noches'})</dd>
               </div>
-              {activeCar && (
-                <div><dt>Vehículo</dt><dd>{activeCar.name} ({carDays} {carDays === 1 ? 'día' : 'días'})</dd></div>
-              )}
               <div className="dialog-recap-total">
                 <dt>Total estimado</dt>
                 <dd>${grandTotal.toLocaleString('es-CL')}</dd>

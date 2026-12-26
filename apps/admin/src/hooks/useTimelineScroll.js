@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { format, startOfMonth } from 'date-fns';
 
 /**
- * Shared timeline navigation hook for Calendar, CarCalendar, and TourCalendar.
+ * Timeline navigation hook for the Cabin Calendar.
  * Provides drag-to-pan, vertical-to-horizontal wheel scroll, and smooth auto-scroll
  * to the start of the active month.
  *

@@ -293,7 +293,6 @@ const Reservations = () => {
         isOpen={waModalOpen}
         onClose={() => setWaModalOpen(false)}
         reservation={waReservation}
-        type="cabin"
         contextName={waReservation ? getCabinName(waReservation.cabinId) : ''}
       />
     </div>

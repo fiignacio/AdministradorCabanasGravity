@@ -80,76 +80,6 @@ export const generateCabinMessage = (
 };
 
 /**
- * Generates a localized WhatsApp message for vehicle rental reservations.
- *
- * @param {object} res - Car reservation record.
- * @param {string} carName - Vehicle display name.
- * @param {'confirmation' | 'checkin' | 'checkout' | 'payment'} [template='confirmation'] - Template key.
- * @param {string} [businessName='Cabañas Manuara'] - Official business name.
- * @returns {string} Formatted WhatsApp message.
- */
-export const generateCarMessage = (res, carName, template = 'confirmation', businessName = 'Cabañas Manuara') => {
-  const deposit = res.depositAmount || 0;
-  const total = res.totalCost || 0;
-  const balance = total - deposit;
-  const client = res.clientName || 'Estimado/a';
-
-  if (template === 'checkin') {
-    return `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordar que la fecha de entrega de tu vehículo (*${carName}*) está programada para hoy o mañana (*${res.startDate}*).\n\n🚗 *Vehículo:* ${carName}\nPor favor confírmanos tu hora aproximada de llegada para coordinar el retiro.\n¡Te esperamos!`;
-  }
-
-  if (template === 'checkout') {
-    return `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordarte que la fecha de devolución del vehículo (*${carName}*) es el *${res.endDate}*.\n\nPor favor avísanos si necesitas extensión o coordinar el punto de entrega. ¡Muchas gracias!`;
-  }
-
-  if (template === 'payment') {
-    return `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordarte que tienes un saldo pendiente por el arriendo del vehículo *${carName}*.\n\n💰 *Saldo a pagar:* $${balance.toLocaleString('es-CL')}\n\nQuedamos atentos al comprobante de transferencia. ¡Saludos!`;
-  }
-
-  let msg = `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para confirmar tu arriendo del vehículo *${carName}*.\n\n`;
-  msg += `📅 *Fechas:* Retiro el ${res.startDate} - Devolución el ${res.endDate}\n`;
-  msg += `💰 *Total:* $${total.toLocaleString('es-CL')}\n`;
-  if (deposit > 0) {
-    msg += `✅ *Abono registrado:* $${deposit.toLocaleString('es-CL')}\n`;
-    if (balance > 0) {
-      msg += `⏳ *Saldo pendiente:* $${balance.toLocaleString('es-CL')}\n`;
-    }
-  }
-  msg += `\n¡Gracias por preferirnos!`;
-  return msg;
-};
-
-/**
- * Generates a localized WhatsApp message for guided tour bookings.
- *
- * @param {object} res - Tour reservation record.
- * @param {string} tourName - Tour display name.
- * @param {'confirmation' | 'reminder' | 'payment'} [template='confirmation'] - Template key.
- * @param {string} [businessName='Cabañas Manuara'] - Official business name.
- * @returns {string} Formatted WhatsApp message.
- */
-export const generateTourMessage = (res, tourName, template = 'confirmation', businessName = 'Cabañas Manuara') => {
-  const total = res.totalCost || 0;
-  const client = res.clientName || 'Estimado/a';
-
-  if (template === 'reminder') {
-    return `¡Hola *${client}*! 👋\nTe recordamos de ${businessName} que tu tour *${tourName}* (${res.paxCount || 1} Pax) está agendado para el *${res.date}* a las *${res.time || '09:00'}*.\n\n📍 *Recomendaciones:* Llegar 10 minutos antes, traer calzado cómodo, bloqueador solar y agua.\n\n¿Nos confirmas tu asistencia? ¡Nos vemos pronto! 🧭`;
-  }
-
-  if (template === 'payment') {
-    return `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para recordarte que tienes un saldo pendiente por la reserva del tour *${tourName}*.\n\n💰 *Total:* $${total.toLocaleString('es-CL')}\n\nQuedamos atentos a tu confirmación. ¡Muchas gracias!`;
-  }
-
-  let msg = `¡Hola *${client}*! 👋\nTe escribimos de ${businessName} para enviar los detalles de tu reserva de tour.\n\n`;
-  msg += `🧭 *Tour:* ${tourName}\n`;
-  msg += `📅 *Fecha:* ${res.date} a las ${res.time || '09:00'}\n`;
-  msg += `👥 *Pasajeros:* ${res.paxCount || 1} Pax\n`;
-  msg += `💰 *Total:* $${total.toLocaleString('es-CL')}\n\n`;
-  msg += `¡Quedamos muy atentos a tu salida!`;
-  return msg;
-};
-
-/**
  * Generates a WhatsApp message sharing a formal stay quotation PDF link.
  *
  * @param {string} titular - Primary guest name.
@@ -158,7 +88,7 @@ export const generateTourMessage = (res, tourName, template = 'confirmation', bu
  * @returns {string} Formatted WhatsApp message.
  */
 export const generateQuoteMessage = (titular, pdfUrl = '', businessName = 'Cabañas Manuara') => {
-  let msg = `¡Hola ${titular ? '*' + titular + '*' : 'estimado/a'}! 👋\nTe envío la cotización formal de tu estadía en ${businessName}, incluyendo el desglose detallado de huéspedes y extras.\n\n`;
+  let msg = `¡Hola ${titular ? '*' + titular + '*' : 'estimado/a'}! 👋\nTe envío la cotización formal de tu estadía en ${businessName}, incluyendo el desglose detallado de huéspedes.\n\n`;
   if (pdfUrl) {
     msg += `📄 *Ver y descargar Cotización:* ${pdfUrl}\n\n`;
   }
@@ -199,8 +129,6 @@ export const generatePublicRequestMessage = ({
   adults,
   childrenCount,
   babiesCount,
-  carName,
-  carDays,
   grandTotal,
   deposit50,
   notes,
@@ -215,9 +143,6 @@ export const generatePublicRequestMessage = ({
   if (childrenCount > 0) msg += `, ${childrenCount} Niños`;
   if (babiesCount > 0) msg += `, ${babiesCount} Bebés`;
   msg += `\n`;
-  if (carName) {
-    msg += `🚗 *Vehículo Solicitado:* ${carName} (${carDays} ${carDays === 1 ? 'día' : 'días'})\n`;
-  }
   msg += `💰 *Total Estimado:* $${grandTotal.toLocaleString('es-CL')}\n`;
   msg += `💳 *Abono 50% Sugerido:* $${deposit50.toLocaleString('es-CL')}\n`;
   msg += `----------------------------------------\n`;

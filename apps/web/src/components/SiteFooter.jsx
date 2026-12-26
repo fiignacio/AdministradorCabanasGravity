@@ -12,7 +12,7 @@ export default function SiteFooter({ brandName, brandLogo, brandPhone, brandEmai
             <img src={brandLogo} alt="" width="52" height="52" loading="lazy" className="footer-logo" />
             <h2 className="footer-brand-heading">{brandName}</h2>
             <p className="footer-description">
-              Alojamiento independiente, arriendo de vehículos y hospitalidad local en Hanga Roa, Rapa Nui.
+              Alojamiento independiente y hospitalidad local en Hanga Roa, Rapa Nui.
             </p>
           </div>
 
@@ -42,7 +42,6 @@ export default function SiteFooter({ brandName, brandLogo, brandPhone, brandEmai
             <h3>Navegación</h3>
             <ul className="footer-links" role="list">
               <li><a href="#cabanas">Nuestras cabañas</a></li>
-              <li><a href="#movilidad">Vehículos y tours</a></li>
               <li><a href="#cotizador">Cotizador en vivo</a></li>
               <li><a href="#ubicacion">Ubicación en Hanga Roa</a></li>
             </ul>

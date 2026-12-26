@@ -33,7 +33,7 @@ Este repositorio separa la **Página Web Pública** y el **Panel Administrador**
 ## Cómo se Comunican Ambos Proyectos
 
 1. **Catálogos y Configuración (`Admin → Web`)**:
-   - Cabañas (`cabins`), Vehículos (`cars`), Tours (`tours`) y la configuración global (`app_settings`: marca, teléfono, email, logo, tarifas, temporadas alta/baja y descuentos) se guardan en Supabase y se sincronizan vía **Realtime** hacia `apps/web`.
+   - Cabañas (`cabins`) y la configuración global (`app_settings`: marca, teléfono, email, logo, tarifas, temporadas alta/baja y descuentos) se guardan en Supabase y se sincronizan vía **Realtime** hacia `apps/web`.
 2. **Disponibilidad Segura sin Datos Personales (`Admin → Web`)**:
    - Triggers en PostgreSQL replican automáticamente solo los rangos de fechas ocupadas hacia `availability_slots` (sin nombres, teléfonos, pagos ni notas). `apps/web` consulta y escucha cambios en tiempo real únicamente desde esa tabla.
 3. **Solicitudes de Pre-Reserva y Notificaciones (`Web → Admin`)**:
