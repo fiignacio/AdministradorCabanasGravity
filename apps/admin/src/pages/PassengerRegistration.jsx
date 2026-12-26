@@ -3,7 +3,8 @@ import { Download, Users, FileText, Plane, PlaneTakeoff, PlaneLanding, Mail, Tra
 import html2pdf from 'html2pdf.js';
 import { useLocation } from 'react-router-dom';
 import { format } from 'date-fns';
-import { useStore, getSupabase } from '../store/useStore';
+import { useStore } from '../store/useStore';
+import { uploadPrivatePdfAndGetSignedUrl } from '../services/documentStorageService';
 import { generateWhatsAppLink, generateInvitationMessage } from '../utils/whatsapp';
 import { formatSafeDate, getNextDayStr } from '../utils/dateUtils';
 import './PassengerRegistration.css';
@@ -191,46 +192,21 @@ export default function PassengerRegistration() {
     
     setTimeout(async () => {
       try {
-        const element = invoiceRef.current;
-        const options = getPdfOptions();
-        
-        // Generar Blob
-        const pdfWorker = html2pdf().set(options).from(element);
-        const pdfBlob = await pdfWorker.output('blob');
-        
-        // 1. Descargar localmente
-        const blobUrl = URL.createObjectURL(pdfBlob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = options.filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
+        const signedPdfUrl = await uploadPrivatePdfAndGetSignedUrl({
+          element: invoiceRef.current,
+          pdfOptions: getPdfOptions(),
+          folder: 'invitations',
+          syncConfig: useStore.getState().syncConfig
+        });
 
-        // 2. Subir a Supabase Storage
-        const sb = getSupabase(useStore.getState().syncConfig);
-        if (!sb) throw new Error("No hay conexión a Supabase.");
-
-        const fileName = `${Date.now()}_${options.filename}`;
-        const { error: uploadError } = await sb.storage
-          .from('quotes') // Usamos el mismo bucket público
-          .upload(fileName, pdfBlob, { contentType: 'application/pdf', cacheControl: '3600', upsert: false });
-
-        if (uploadError) throw uploadError;
-
-        // 3. Obtener URL Pública
-        const { data: publicUrlData } = sb.storage.from('quotes').getPublicUrl(fileName);
-        const pdfPublicUrl = publicUrlData.publicUrl;
-
-        // 4. Abrir WhatsApp
-        const waMessage = generateInvitationMessage(titular, pdfPublicUrl);
+        const waMessage = generateInvitationMessage(titular, signedPdfUrl);
         const waLink = generateWhatsAppLink(clientPhone, waMessage);
-        window.open(waLink, '_blank', 'noopener,noreferrer');
-
+        if (waLink) {
+          window.open(waLink, '_blank', 'noopener,noreferrer');
+        }
       } catch (err) {
-        console.error("Error al procesar la invitación:", err);
-        alert(`Ocurrió un error al subir el archivo: ${err.message}`);
+        console.error('Error al procesar la invitación:', err);
+        alert(err instanceof Error ? err.message : 'No se pudo generar o compartir la carta de invitación.');
       } finally {
         setIsUploading(false);
         setIsExporting(false);

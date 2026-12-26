@@ -3,3 +3,4 @@ export * from './defaults.js';
 export * from './dateUtils.js';
 export * from './pricing.js';
 export * from './whatsapp.js';
+export * from './errorUtils.js';
