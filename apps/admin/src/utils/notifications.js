@@ -1,6 +1,11 @@
 // Utilidad de Notificaciones Nativas en Móviles/Navegadores con Sonido y Vibración para Cabañas Manuara
 
-// 1. Reproducir sonido de notificación sintetizado mediante Web Audio API
+/**
+ * Plays a synthesized two-tone notification chime via the Web Audio API.
+ * Silently ignores environments where audio playback is blocked or unsupported.
+ *
+ * @returns {void}
+ */
 export const playNotificationSound = () => {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -42,7 +47,12 @@ export const playNotificationSound = () => {
   }
 };
 
-// 2. Ejecutar vibración en dispositivos móviles nativos
+/**
+ * Triggers haptic vibration on mobile devices that support the Vibration API.
+ *
+ * @param {number[]} [pattern=[300, 100, 300]] - Vibration pulse pattern in milliseconds.
+ * @returns {void}
+ */
 export const triggerVibration = (pattern = [300, 100, 300]) => {
   if ('vibrate' in navigator) {
     try {
@@ -53,7 +63,11 @@ export const triggerVibration = (pattern = [300, 100, 300]) => {
   }
 };
 
-// 3. Solicitar permisos para Notificaciones Nativas del sistema operativo/móvil
+/**
+ * Requests browser/OS permission to display native notifications.
+ *
+ * @returns {Promise<boolean>} Resolves true if permission is granted.
+ */
 export const requestNotificationPermission = async () => {
   if (!('Notification' in window)) {
     alert('Este dispositivo/navegador no soporta notificaciones push nativas.');
@@ -72,7 +86,14 @@ export const requestNotificationPermission = async () => {
   return false;
 };
 
-// 4. Emitir Notificación Nativa completa (Sonido + Vibración + Banner del Sistema)
+/**
+ * Dispatches a full admin alert (chime, mobile vibration, and OS banner when permitted).
+ *
+ * @param {string} title - Notification heading.
+ * @param {string} body - Notification message body.
+ * @param {NotificationOptions & {url?: string}} [options={}] - Optional native Notification overrides.
+ * @returns {void}
+ */
 export const sendNativeNotification = (title, body, options = {}) => {
   // Siempre hace sonar y vibrar en dispositivos móviles
   playNotificationSound();

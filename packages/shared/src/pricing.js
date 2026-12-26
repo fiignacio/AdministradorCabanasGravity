@@ -16,6 +16,13 @@ export const MONTHS = [
   { id: 11, name: 'Diciembre', short: 'Dic' }
 ];
 
+/**
+ * Determines whether a date falls within the configured high-season months.
+ *
+ * @param {string|Date|null|undefined} date - Date to evaluate.
+ * @param {{highSeasonMonths?: number[]}} [seasonConfig] - Zero-indexed high-season months (0=Jan..11=Dec).
+ * @returns {boolean} True if date belongs to high season.
+ */
 export function isHighSeason(date, seasonConfig) {
   if (!date) return false;
   const parsedDate = typeof date === 'string' ? parseSafeDate(date) : date;
@@ -25,6 +32,12 @@ export function isHighSeason(date, seasonConfig) {
   return highMonths.includes(month);
 }
 
+/**
+ * Formats the configured high-season months as a human-readable Spanish list.
+ *
+ * @param {{highSeasonMonths?: number[]}} [seasonConfig] - Season configuration.
+ * @returns {string} Comma-separated month names or summary label.
+ */
 export function getHighSeasonText(seasonConfig) {
   const highMonths = seasonConfig?.highSeasonMonths || [11, 0, 1, 2, 3];
   if (highMonths.length === 0) return 'Sin meses asignados';
@@ -36,6 +49,12 @@ export function getHighSeasonText(seasonConfig) {
     .join(', ');
 }
 
+/**
+ * Formats the configured low-season months as a human-readable Spanish list.
+ *
+ * @param {{highSeasonMonths?: number[]}} [seasonConfig] - Season configuration.
+ * @returns {string} Comma-separated month names or summary label.
+ */
 export function getLowSeasonText(seasonConfig) {
   const highMonths = seasonConfig?.highSeasonMonths || [11, 0, 1, 2, 3];
   const lowMonths = MONTHS.filter(m => !highMonths.includes(m.id));
@@ -45,6 +64,19 @@ export function getLowSeasonText(seasonConfig) {
   return lowMonths.map(m => m.name).join(', ');
 }
 
+/**
+ * Computes exact cabin stay cost night by night across season boundaries,
+ * applying optional group and long-stay duration discounts.
+ *
+ * @param {string|Date} startDate - Check-in date (YYYY-MM-DD or Date).
+ * @param {string|Date} endDate - Check-out date (exclusive night).
+ * @param {number} adultsCount - Number of paying adults (> 15 years).
+ * @param {number} childrenCount - Number of children (7-15 years).
+ * @param {{highSeasonAdult: number, lowSeasonAdult: number, child: number}} prices - Active price table.
+ * @param {{highSeasonMonths?: number[]}} [seasonConfig] - High-season month configuration.
+ * @param {object} [discountConfig] - Group and duration discount rules.
+ * @returns {number} Rounded total cost in CLP (0 when dates/prices are invalid).
+ */
 export function calculateReservationCost(startDate, endDate, adultsCount, childrenCount, prices, seasonConfig, discountConfig) {
   if (!startDate || !endDate || !prices) return 0;
 
@@ -90,6 +122,19 @@ export function calculateReservationCost(startDate, endDate, adultsCount, childr
   return Math.round(totalCost);
 }
 
+/**
+ * Estimates cabin stay cost for a fixed number of nights within a single season
+ * (used in season-only estimate mode when exact dates are not yet chosen).
+ *
+ * @param {object} params - Quote parameters.
+ * @param {number} params.nights - Number of nights.
+ * @param {number} params.adults - Number of adults.
+ * @param {number} params.children - Number of children.
+ * @param {boolean} params.isHighSeason - Whether to apply high-season adult rate.
+ * @param {{highSeasonAdult: number, lowSeasonAdult: number, child: number}} params.prices - Price table.
+ * @param {object} [params.discountConfig] - Group and duration discount rules.
+ * @returns {number} Rounded estimated cost in CLP.
+ */
 export function calculateQuoteCabinCost({
   nights,
   adults,

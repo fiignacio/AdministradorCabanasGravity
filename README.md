@@ -7,13 +7,27 @@ Este repositorio separa la **Página Web Pública** y el **Panel Administrador**
 ```text
 ├── apps/
 │   ├── web/              # Sitio Web Público de Cabañas Manuara (puerto 5173)
+│   │   └── src/
+│   │       ├── components/  # Secciones editoriales, cotizador y diálogo nativo
+│   │       ├── hooks/       # useBookingQuote (cotización, disponibilidad y pre-reserva)
+│   │       ├── pages/       # PublicAvailability (orquestador de página)
+│   │       └── store/       # usePublicStore (Supabase Realtime + validación Zod)
 │   └── admin/            # Panel Administrador PWA (puerto 5174)
+│       └── src/
+│           ├── components/  # Modales, Sidebar, Layout, AdminNotifications
+│           ├── config/      # Constantes compartidas, features y publicUrl
+│           ├── hooks/       # useTimelineScroll (pan, rueda horizontal, auto-scroll)
+│           ├── pages/       # Dashboard, Calendarios, Reservas, Reportes, Referentes
+│           ├── services/    # Storage privado, exportación PDF/CSV segura, importación XLSX/CSV
+│           └── store/       # useStore (Zustand con partialize sin PII + rollback optimista)
 ├── packages/
-│   └── shared/           # Utilidades compartidas (@cabanas/shared): Supabase, precios, fechas, WhatsApp, errores
+│   └── shared/           # @cabanas/shared: Supabase, precios, fechas, WhatsApp, errores y esquemas Zod
 ├── e2e/                  # Pruebas End-to-End con Playwright (entorno 100% aislado con mocks)
-└── supabase/
-    ├── schema.sql        # Esquema unificado, RBAC admin_users, FKs, RPC segura, Storage privado y RLS
-    └── qa_entities_seed.sql
+├── supabase/
+│   ├── schema.sql        # Esquema unificado, RBAC admin_users, FKs, RPC segura, Storage privado y RLS
+│   └── qa_entities_seed.sql
+├── RULES.md              # Estándares obligatorios de ingeniería y seguridad
+└── BUGS_LOG.md           # Registro de causa raíz, solución y tests de regresión
 ```
 
 ## Cómo se Comunican Ambos Proyectos

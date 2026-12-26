@@ -5,7 +5,10 @@ let cachedKey = null;
 
 /**
  * Returns a cached singleton Supabase client using environment variables
- * or optional runtime syncConfig overrides.
+ * or optional runtime syncConfig overrides. Prevents duplicate GoTrueClient instances.
+ *
+ * @param {{supabaseUrl?: string, supabaseKey?: string}} [config] - Optional runtime overrides.
+ * @returns {import('@supabase/supabase-js').SupabaseClient | null} Singleton client or null if unconfigured.
  */
 export const getSupabase = (config) => {
   const url = import.meta.env?.VITE_SUPABASE_URL || config?.supabaseUrl;
