@@ -266,10 +266,22 @@ const Reservations = () => {
                         <button className="btn-icon" style={{ color: 'var(--accent-primary)', background: 'rgba(59,130,246,0.1)' }} onClick={() => handleGenerateCarta(res)} title="Carta de Invitación">
                           <FileText size={18} />
                         </button>
-                        <button className="btn-icon" onClick={() => handleEdit(res)}>
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          onClick={() => handleEdit(res)}
+                          title="Editar"
+                          aria-label="Editar reserva"
+                        >
                           <Edit2 size={18} />
                         </button>
-                        <button className="btn-icon danger" onClick={() => handleDelete(res.id)}>
+                        <button
+                          type="button"
+                          className="btn-icon danger"
+                          onClick={() => handleDelete(res.id)}
+                          title="Eliminar"
+                          aria-label="Eliminar reserva"
+                        >
                           <Trash2 size={18} />
                         </button>
                       </div>

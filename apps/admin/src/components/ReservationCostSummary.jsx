@@ -56,8 +56,17 @@ const ReservationCostSummary = ({
     }
   };
 
+  const copyButtonLabel = copied
+    ? '¡Resumen copiado!'
+    : !hasVehicle
+      ? 'Copiar resumen para cliente'
+      : includeVehicleInCopy
+        ? 'Copiar resumen (Cabaña + Vehículo)'
+        : 'Copiar resumen (Solo Cabaña)';
+
   return (
     <div
+      data-testid="reservation-cost-summary"
       style={{
         marginTop: '1.5rem',
         background: 'var(--bg-secondary)',
@@ -80,7 +89,7 @@ const ReservationCostSummary = ({
           style={{ padding: '4px 10px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
         >
           {copied ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
-          {copied ? '¡Resumen copiado!' : 'Copiar resumen para cliente'}
+          {copyButtonLabel}
         </button>
       </div>
 
