@@ -53,7 +53,7 @@ const MOCK_RESERVATIONS = [
   }
 ];
 
-const setupAdminSupabaseMocks = async (page, patchCalls) => {
+const setupAdminSupabaseMocks = async (page, patchCalls, postCalls) => {
   await page.route(`${MOCK_SUPABASE}/auth/v1/token*`, async (route) => {
     await route.fulfill({
       json: {
@@ -92,6 +92,7 @@ const setupAdminSupabaseMocks = async (page, patchCalls) => {
       return;
     }
     if (route.request().method() === 'POST') {
+      postCalls.push(route.request().postDataJSON());
       await route.fulfill({ json: [] });
       return;
     }
@@ -102,9 +103,10 @@ const setupAdminSupabaseMocks = async (page, patchCalls) => {
 };
 
 test.describe('Panel Administrador Cabañas Manuara (Aislado)', () => {
-  test('aprobación manual, distintivo referido 🤝, reserva histórica 📜, sin menús de vehículos/tours y limpieza PII en logout', async ({ page }) => {
+  test('aprobación manual, distintivo referido 🤝, reserva histórica 📜, opción tiene vehículo en notas, sin menús de vehículos/tours y limpieza PII en logout', async ({ page }) => {
     const patchCalls = [];
-    await setupAdminSupabaseMocks(page, patchCalls);
+    const postCalls = [];
+    await setupAdminSupabaseMocks(page, patchCalls, postCalls);
 
     await page.goto('http://localhost:5174/login');
     await page.locator('input[type="email"]').fill('admin@manuaracabanas.cl');
@@ -131,7 +133,23 @@ test.describe('Panel Administrador Cabañas Manuara (Aislado)', () => {
     await expect(
       page.getByText(/📜 Modo Administrador: Registrando reserva histórica/i)
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await page.locator('input[name="clientName"]').fill('Pasajero Con Vehículo');
+    await page.locator('input[name="hasVehicle"]').check();
+    await page.locator('input[name="vehicleDetail"]').fill('Suzuki Jimny 4x4');
+    await page.locator('textarea[name="notes"]').fill('Llega en vuelo LA841');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+
+    await expect
+      .poll(() =>
+        postCalls.some((payload) => {
+          const record = Array.isArray(payload) ? payload[0] : payload;
+          return (
+            record?.notes?.includes('🚗 Vehículo: Sí — Suzuki Jimny 4x4') &&
+            record?.notes?.includes('Llega en vuelo LA841')
+          );
+        })
+      )
+      .toBe(true);
 
     // 3. Verificar que localStorage no persiste PII ni sesión tras cerrar sesión (P0-04)
     await page.getByRole('button', { name: /Cerrar Sesión/i }).click();

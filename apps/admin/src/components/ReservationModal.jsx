@@ -5,10 +5,12 @@ import { cabinReservationSchema, validateWithSchema } from '@cabanas/shared';
 import { useStore } from '../store/useStore';
 import { calculateReservationCost, isHighSeason } from '../utils/pricing';
 import { parseSafeDate, getNextDayStr } from '../utils/dateUtils';
+import { parseVehicleNote, applyVehicleNote } from '../utils/reservationNotes';
 import './ReservationModal.css';
 
 const buildInitialFormData = (reservationToEdit, initialData, cabins) => {
   if (reservationToEdit) {
+    const { cleanNotes } = parseVehicleNote(reservationToEdit.notes);
     return {
       ...reservationToEdit,
       flightIn: reservationToEdit.flightIn || '',
@@ -18,7 +20,7 @@ const buildInitialFormData = (reservationToEdit, initialData, cabins) => {
       clientPhone: reservationToEdit.clientPhone || '',
       referrerId: reservationToEdit.referrerId || '',
       referrerStatus: reservationToEdit.referrerStatus || 'pending',
-      notes: reservationToEdit.notes || ''
+      notes: cleanNotes
     };
   }
   return {
@@ -72,6 +74,12 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
 
   const [formData, setFormData] = useState(() =>
     buildInitialFormData(reservationToEdit, initialData, cabins)
+  );
+  const [hasVehicle, setHasVehicle] = useState(
+    () => parseVehicleNote(reservationToEdit?.notes).hasVehicle
+  );
+  const [vehicleDetail, setVehicleDetail] = useState(
+    () => parseVehicleNote(reservationToEdit?.notes).vehicleDetail
   );
   const [error, setError] = useState('');
   const [manualTotalCost, setManualTotalCost] = useState(() =>
@@ -200,11 +208,16 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
       ? 'blocked'
       : reservationToEdit?.status || 'confirmed';
 
+    const finalNotes = formData.isBlock
+      ? formData.notes
+      : applyVehicleNote(formData.notes, hasVehicle, vehicleDetail);
+
     const payload = {
       ...formData,
       clientName: formData.isBlock ? 'Bloqueo/Mantenimiento' : formData.clientName,
       totalCost: formData.isBlock ? 0 : totalCost,
-      status: preservedStatus
+      status: preservedStatus,
+      notes: finalNotes
     };
 
     const validation = validateWithSchema(cabinReservationSchema, payload);
@@ -227,7 +240,12 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
   };
 
   const handleGenerateCarta = () => {
-    navigate('/admin/tools/passengers', { state: { reservation: formData } });
+    const finalNotes = formData.isBlock
+      ? formData.notes
+      : applyVehicleNote(formData.notes, hasVehicle, vehicleDetail);
+    navigate('/admin/tools/passengers', {
+      state: { reservation: { ...formData, notes: finalNotes } }
+    });
     onClose();
   };
 
@@ -519,6 +537,50 @@ const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) =>
                     </label>
                   </div>
                 </div>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '1.5rem', borderTop: '1px solid var(--glass-border)', paddingTop: '1rem' }}>
+                <label
+                  className="form-label"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    cursor: 'pointer',
+                    fontSize: '1rem',
+                    fontWeight: 600,
+                    marginBottom: '0.25rem'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    name="hasVehicle"
+                    checked={hasVehicle}
+                    onChange={(e) => setHasVehicle(e.target.checked)}
+                  />
+                  <span>🚗 ¿Tiene vehículo?</span>
+                </label>
+                <small style={{ color: 'var(--text-secondary)', display: 'block', marginBottom: hasVehicle ? '0.75rem' : '0' }}>
+                  Si se marca, quedará registrado automáticamente como nota en esta misma reserva.
+                </small>
+
+                {hasVehicle && (
+                  <div style={{ marginTop: '0.5rem' }}>
+                    <label htmlFor="vehicle-detail-input" className="form-label">
+                      Detalle del vehículo (opcional)
+                    </label>
+                    <input
+                      id="vehicle-detail-input"
+                      type="text"
+                      name="vehicleDetail"
+                      className="form-input"
+                      maxLength={120}
+                      placeholder="Ej: Suzuki Jimny, patente, traslado..."
+                      value={vehicleDetail}
+                      onChange={(e) => setVehicleDetail(e.target.value)}
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="form-group" style={{ marginTop: '1.5rem', borderTop: '1px solid var(--glass-border)', paddingTop: '1rem' }}>
