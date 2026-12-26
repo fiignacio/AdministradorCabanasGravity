@@ -2,15 +2,25 @@ import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Edit2, Trash2, Upload, Archive, ArchiveRestore, Search, FilterX, FileText, MessageCircle } from 'lucide-react';
 import { parseSpreadsheetFile } from '../services/spreadsheetImportService';
+import { mapSpreadsheetRowsToReservations } from '../services/reservationImportService';
 import { useStore } from '../store/useStore';
 import ReservationModal from '../components/ReservationModal';
 import WhatsAppModal from '../components/WhatsAppModal';
 import { parseSafeDate, formatSafeDate } from '../utils/dateUtils';
-import { calculateReservationCost } from '../utils/pricing';
 import './Reservations.css';
 
 const Reservations = () => {
-  const { reservations, cabins, prices, referrers, deleteReservation, addReservation, updateReservation } = useStore();
+  const {
+    reservations,
+    cabins,
+    prices,
+    seasonConfig,
+    discountConfig,
+    referrers,
+    deleteReservation,
+    addReservation,
+    updateReservation
+  } = useStore();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingReservation, setEditingReservation] = useState(null);
   const [waModalOpen, setWaModalOpen] = useState(false);
@@ -71,110 +81,24 @@ const Reservations = () => {
     }
   };
 
-  const getVal = (row, exactKey) => {
-    const target = exactKey.toLowerCase().replace(/[^a-z0-9]/gi, '');
-    for (const k of Object.keys(row)) {
-      const nk = k.toLowerCase().replace(/[^a-z0-9]/gi, '');
-      if (nk === target || nk.includes(target)) {
-        return row[k];
-      }
-    }
-    return null;
-  };
-
   const processExcelData = (data) => {
-    if (data.length === 0) return alert("El archivo está vacío.");
-    
-    let importedCount = 0;
-    data.forEach(row => {
-      const clientName = getVal(row, 'nombre') || getVal(row, 'pasajero') || getVal(row, 'cliente') || 'Importado desde Excel';
-      const checkInRaw = getVal(row, 'checkin') || getVal(row, 'llegada') || getVal(row, 'ingreso');
-      const checkOutRaw = getVal(row, 'checkout') || getVal(row, 'salida');
-      const adults = parseInt(getVal(row, 'adultos')) || 0;
-      const children = parseInt(getVal(row, 'niops')) || parseInt(getVal(row, 'ni')) || parseInt(getVal(row, 'ninos')) || 0;
-      const babies = parseInt(getVal(row, 'bebes')) || parseInt(getVal(row, 'beb')) || 0;
-      const cabinRaw = getVal(row, 'tipodecabaa') || getVal(row, 'caba') || getVal(row, 'tipo');
-      
-      const rawPrice = getVal(row, 'preciototal') || getVal(row, 'precio') || getVal(row, 'costo');
-      const totalCost = rawPrice ? parseFloat(String(rawPrice).replace(/\./g, '').replace(/[^0-9-]/g, '')) : 0;
-      
-      const rawAbono = getVal(row, 'abonopagado') || getVal(row, 'abono');
-      const depositAmount = rawAbono ? parseFloat(String(rawAbono).replace(/\./g, '').replace(/[^0-9-]/g, '')) : 0;
-      
-      const paymentMethod = getVal(row, 'estadodepago') || getVal(row, 'mediopago') || '';
-      
-      const flightIn = getVal(row, 'vuelodellegada') || getVal(row, 'vuelollegada') || '';
-      const flightOut = getVal(row, 'vuelodesalida') || getVal(row, 'vuelosalida') || '';
+    if (!data || data.length === 0) {
+      alert('El archivo está vacío.');
+      return;
+    }
 
-      const parseExcelDate = (raw) => {
-        if (raw instanceof Date) return raw;
-        if (typeof raw === 'number') {
-          // Compensar la zona horaria para evitar que a la medianoche UTC se le reste un día en Chile
-          const utcDate = new Date(Math.round((raw - 25569) * 86400 * 1000));
-          return new Date(utcDate.getTime() + utcDate.getTimezoneOffset() * 60000 + (12 * 60 * 60 * 1000)); // +12 horas para estar seguros en el mediodía
-        } else if (typeof raw === 'string') {
-          const parts = raw.split(/[-/]/);
-          if (parts.length === 3) {
-            // asume dd/mm/yyyy
-            if (parts[2].length === 4) return new Date(`${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}T12:00:00`);
-            return new Date(raw);
-          }
-        }
-        return null;
-      };
-
-      const startD = parseExcelDate(checkInRaw);
-      const endD = parseExcelDate(checkOutRaw);
-      
-      if (!startD || !endD) return; // Salta filas sin fecha válida
-
-      // Filtrar reservas pasadas (desde abril hacia atrás)
-      if (endD.getFullYear() < 2026 || (endD.getFullYear() === 2026 && endD.getMonth() <= 3)) {
-        return; // Salta la fila
-      }
-
-      const startDate = formatSafeDate(startD, 'yyyy-MM-dd');
-      const endDate = formatSafeDate(endD, 'yyyy-MM-dd');
-
-      // Calcular el precio real en función de la temporada y cantidad de personas
-      const calculatedCost = calculateReservationCost(startDate, endDate, adults, children, prices);
-      // Usamos el precio calculado; si falla por alguna razón, usamos el del Excel
-      const finalCost = calculatedCost > 0 ? calculatedCost : totalCost;
-
-      let cabinId = cabins[0]?.id;
-      if (cabinRaw) {
-        const cleanRaw = String(cabinRaw).toLowerCase().replace(/[^a-z0-9]/gi, '');
-        // Buscar coincidencia más larga primero para evitar que "Cabaña" coincida con cualquiera
-        const sortedCabins = [...cabins].sort((a, b) => b.name.length - a.name.length);
-        const match = sortedCabins.find(c => {
-          const cName = c.name.toLowerCase().replace(/[^a-z0-9]/gi, '');
-          // Filtramos palabras muy genéricas
-          if (cName.length < 4) return false;
-          return cleanRaw.includes(cName) || cName.includes(cleanRaw);
-        });
-        if (match) cabinId = match.id;
-      }
-
-      addReservation({
-        clientName,
-        cabinId,
-        startDate,
-        endDate,
-        adults,
-        childrenCount: children,
-        babiesCount: babies,
-        flightIn,
-        flightOut,
-        totalCost: finalCost,
-        depositAmount,
-        paymentMethod: String(paymentMethod),
-        status: 'confirmed',
-        isBlock: false
-      });
-      importedCount++;
+    const { reservations: mappedRows, skippedCount } = mapSpreadsheetRowsToReservations({
+      rows: data,
+      cabins,
+      prices,
+      seasonConfig,
+      discountConfig
     });
-    
-    alert(`Importación completada: Se procesaron y añadieron ${importedCount} reservas.`);
+
+    mappedRows.forEach((rowPayload) => addReservation(rowPayload));
+
+    const skippedNotice = skippedCount > 0 ? ` (${skippedCount} filas omitidas por fechas inválidas).` : '.';
+    alert(`Importación completada: Se añadieron ${mappedRows.length} reservas${skippedNotice}`);
   };
 
   const displayedReservations = reservations.filter(r => {

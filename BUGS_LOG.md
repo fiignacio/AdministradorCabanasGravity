@@ -33,3 +33,13 @@ Registro histórico de bugs no triviales y vulnerabilidades resueltas en **Caba�
 - **Causa raíz:** `Reports.jsx` ignoraba `selectedYear` cuando `selectedMonth === 'all'`, sumaba reservas `pending`/`cancelled`/`archived` y omitía arriendos de vehículos; `Dashboard.jsx` incluía `pending` en ocupación actual; `PassengerRegistration.jsx` nunca invocaba `formatDateForInput()`.
 - **Solución:** Se filtraron métricas e ingresos estrictamente a reservas confirmadas, se aplicó `selectedYear` siempre, se agregó sección de vehículos en reportes, y se conectó `formatDateForInput(foundDates[0/1])`.
 - **Test de regresión asociado:** `packages/shared/src/__tests__/dateUtils.test.js` y `e2e/admin-flows.spec.js`.
+
+## [2026-12-26] ARCH-01: Importación Excel descartaba históricos < mayo 2026 y omitía `seasonConfig`/`discountConfig` (Fase 5)
+- **Causa raíz:** `processExcelData` en `Reservations.jsx` tenía un filtro hardcodeado `endD <= abril 2026` que omitía reservas históricas en silencio y llamaba a `calculateReservationCost` sin pasar `seasonConfig` ni `discountConfig`.
+- **Solución:** Se extrajo la lógica a `apps/admin/src/services/reservationImportService.js`, respetando las reglas de temporada/descuento configuradas, permitiendo históricos e informando cuántas filas inválidas fueron omitidas.
+- **Test de regresión asociado:** `apps/admin/src/services/__tests__/reservationImportService.test.js`.
+
+## [2026-12-26] ARCH-02: Fuga global `window.popoverTimeout`, renders en cascada React 19 y falta de cupos/edición en `TourCalendar` (Fase 5)
+- **Causa raíz:** `CarCalendar.jsx` y `TourCalendar.jsx` mutaban `window.popoverTimeout` sin cleanup al desmontar; múltiples `useEffect` en `ReservationModal`, `Admin`, `WhatsAppModal`, `CarCalendar` y `TourCalendar` disparaban `setState` síncrono (50 errores/warnings ESLint); y `TourCalendar` no verificaba `maxCapacity` diario ni permitía editar/eliminar reservas.
+- **Solución:** Se introdujo `useTimelineScroll`, refs locales con cleanup, estado derivado con `useMemo` / borradores controlados, validación de `maxCapacity` diario + edición/eliminación en `TourCalendar`, validación Zod (`schemas.js`) y modularización de `PublicAvailability.jsx`.
+- **Test de regresión asociado:** `packages/shared/src/__tests__/schemas.test.js`, `npm run lint` (0 errores/0 warnings globales) y `e2e/public-booking.spec.js` + `e2e/admin-flows.spec.js`.

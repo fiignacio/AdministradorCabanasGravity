@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import {
   getSupabase,
   getSafeErrorMessage,
+  publicBookingRequestSchema,
+  validateWithSchema,
   DEFAULT_BUSINESS_CONFIG,
   DEFAULT_PRICES,
   DEFAULT_SEASON_CONFIG,
@@ -203,26 +205,33 @@ export const usePublicStore = create((set, get) => ({
   /**
    * Envía una pre-reserva siempre en estado 'pending' (requiere aprobación manual en Admin).
    */
-  submitBookingRequest: async ({
-    cabinId,
-    clientName,
-    clientPhone,
-    startDate,
-    endDate,
-    adults,
-    childrenCount,
-    babiesCount,
-    totalCost,
-    depositAmount,
-    notes,
-    carId,
-    carStartDate,
-    carEndDate,
-    carTotalCost,
-    carDepositAmount,
-    notificationTitle,
-    notificationMessage
-  }) => {
+  submitBookingRequest: async (rawPayload) => {
+    const validation = validateWithSchema(publicBookingRequestSchema, rawPayload);
+    if (!validation.success) {
+      return { ok: false, error: validation.error };
+    }
+
+    const {
+      cabinId,
+      clientName,
+      clientPhone,
+      startDate,
+      endDate,
+      adults,
+      childrenCount,
+      babiesCount,
+      totalCost,
+      depositAmount,
+      notes,
+      carId,
+      carStartDate,
+      carEndDate,
+      carTotalCost,
+      carDepositAmount,
+      notificationTitle,
+      notificationMessage
+    } = validation.data;
+
     const sb = getSupabase();
 
     if (!sb) {

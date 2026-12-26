@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Database, Calendar, Key, Link as LinkIcon, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Database, Key, Link as LinkIcon, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { useStore, getSupabase } from '../store/useStore';
 import { getSafeErrorMessage } from '@cabanas/shared';
 import './SyncManager.css';
@@ -14,7 +14,6 @@ export default function SyncManager() {
   // Local state for forms
   const [supabaseUrl, setSupabaseUrl] = useState(envUrl || syncConfig.supabaseUrl || '');
   const [supabaseKey, setSupabaseKey] = useState(envKey || syncConfig.supabaseKey || '');
-  const [googleClientId, setGoogleClientId] = useState(syncConfig.googleClientId || '');
   
   // Status states
   const [supabaseStatus, setSupabaseStatus] = useState('checking'); // checking, connected, error, disconnected
@@ -70,13 +69,6 @@ export default function SyncManager() {
     setTimeout(() => {
       useStore.getState().fetchFromSupabase();
     }, 500);
-  };
-
-  const handleSaveGoogle = (e) => {
-    e.preventDefault();
-    updateSyncConfig({
-      googleClientId: googleClientId.trim()
-    });
   };
 
   return (
@@ -149,46 +141,8 @@ export default function SyncManager() {
           <div className="help-text" style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '1rem' }}>
             {hasEnvVars 
               ? <span><strong>¡Seguridad Máxima!</strong> Las credenciales están protegidas y gestionadas por variables de entorno en el servidor de despliegue.</span>
-              : <span><strong>¿No tienes claves?</strong> Crea un proyecto gratuito en <a href="https://supabase.com/" target="_blank" rel="noreferrer" style={{ color: 'var(--primary-color)' }}>supabase.com</a>, ve a Project Settings &gt; API y copia la URL y la llave 'anon public'.</span>
+              : <span><strong>¿No tienes claves?</strong> Crea un proyecto gratuito en <a href="https://supabase.com/" target="_blank" rel="noreferrer" style={{ color: 'var(--primary-color)' }}>supabase.com</a>, ve a Project Settings &gt; API y copia la URL y la llave &apos;anon public&apos;.</span>
             }
-          </div>
-        </div>
-
-        {/* Google Calendar Card */}
-        <div className="card glass-panel sync-card">
-          <div className="sync-card-header">
-            <Calendar size={24} color="#4285F4" />
-            <h2 style={{ flex: 1 }}>Google Calendar</h2>
-            {!syncConfig.googleClientId ? (
-              <span className="status-badge disconnected">Desconectado</span>
-            ) : (
-              <span className="status-badge connected"><CheckCircle2 size={14} /> Listo para OAuth</span>
-            )}
-          </div>
-          
-          <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-            Integra tus reservas directamente con tu Google Calendar. Crea y actualiza eventos automáticamente al registrar una nueva estadía.
-          </div>
-
-          <form onSubmit={handleSaveGoogle} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div className="form-group">
-              <label className="form-label"><Key size={16} style={{ display: 'inline', verticalAlign: 'text-bottom' }}/> Google OAuth Client ID</label>
-              <input 
-                type="text" 
-                className="form-input" 
-                placeholder="1234567890-xyz.apps.googleusercontent.com" 
-                value={googleClientId}
-                onChange={(e) => setGoogleClientId(e.target.value)}
-              />
-            </div>
-
-            <button type="submit" className="btn btn-primary" style={{ marginTop: '0.5rem' }}>
-              Guardar Configuración de Google
-            </button>
-          </form>
-          
-          <div className="help-text" style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '1rem' }}>
-            <strong>¿Cómo obtenerlo?</strong> Ve a <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" style={{ color: 'var(--primary-color)' }}>Google Cloud Console</a>, crea un proyecto, habilita "Google Calendar API", y crea credenciales OAuth 2.0 (Aplicación web).
           </div>
         </div>
       </div>

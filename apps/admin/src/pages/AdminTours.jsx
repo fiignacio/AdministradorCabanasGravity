@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useStore } from '../store/useStore';
-import { Compass, Plus, Edit2, Trash2, X, DollarSign, Clock, Users } from 'lucide-react';
+import { Compass, Plus, Edit2, Trash2, X, Clock, Users } from 'lucide-react';
 import './Admin.css'; // Reutilizamos el sistema de diseño de administración
 
 const AdminTours = () => {

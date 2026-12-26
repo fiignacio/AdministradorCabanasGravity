@@ -1,37 +1,66 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Lock, FileText } from 'lucide-react';
+import { cabinReservationSchema, validateWithSchema } from '@cabanas/shared';
 import { useStore } from '../store/useStore';
 import { calculateReservationCost, isHighSeason } from '../utils/pricing';
 import { parseSafeDate, getNextDayStr } from '../utils/dateUtils';
 import './ReservationModal.css';
 
-const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) => {
-  const { cabins, prices, seasonConfig, discountConfig, addReservation, updateReservation, reservations, cars, carReservations, addCarReservation, updateCarReservation, deleteCarReservation, referrers, addReferrer } = useStore();
-  const navigate = useNavigate();
+const buildInitialCarData = (reservationToEdit, carReservations) => {
+  if (!reservationToEdit) {
+    return {
+      hasCar: false,
+      carId: '',
+      carTotalCost: 0,
+      carDepositAmount: 0,
+      linkedCarResId: null,
+      isFullStay: true,
+      startDate: '',
+      endDate: '',
+      carPaymentMethod: ''
+    };
+  }
+  const linked = carReservations.find((cr) => cr.linkedCabinReservationId === reservationToEdit.id);
+  const isFullStay = linked
+    ? linked.startDate === reservationToEdit.startDate && linked.endDate === reservationToEdit.endDate
+    : true;
+  return {
+    hasCar: Boolean(linked),
+    carId: linked ? linked.carId : '',
+    carTotalCost: linked ? linked.totalCost : 0,
+    carDepositAmount: linked ? linked.depositAmount : 0,
+    linkedCarResId: linked ? linked.id : null,
+    isFullStay,
+    startDate: linked ? linked.startDate : '',
+    endDate: linked ? linked.endDate : '',
+    carPaymentMethod: linked ? linked.paymentMethod || '' : ''
+  };
+};
 
-
-  
-  const [carData, setCarData] = useState({
-    hasCar: false,
-    carId: '',
-    carTotalCost: 0,
-    carDepositAmount: 0,
-    linkedCarResId: null,
-    isFullStay: true,
-    startDate: '',
-    endDate: '',
-    carPaymentMethod: ''
-  });
-  
-  const [formData, setFormData] = useState({
-    cabinId: '',
+const buildInitialFormData = (reservationToEdit, initialData, cabins) => {
+  if (reservationToEdit) {
+    return {
+      ...reservationToEdit,
+      flightIn: reservationToEdit.flightIn || '',
+      flightOut: reservationToEdit.flightOut || '',
+      depositAmount: reservationToEdit.depositAmount || 0,
+      paymentMethod: reservationToEdit.paymentMethod || '',
+      clientPhone: reservationToEdit.clientPhone || '',
+      referrerId: reservationToEdit.referrerId || '',
+      referrerStatus: reservationToEdit.referrerStatus || 'pending',
+      notes: reservationToEdit.notes || ''
+    };
+  }
+  return {
+    cabinId: initialData?.cabinId || cabins[0]?.id || '',
     clientName: '',
-    startDate: '',
-    endDate: '',
+    startDate: initialData?.startDate || '',
+    endDate: initialData?.endDate || '',
     adults: 1,
     childrenCount: 0,
     babiesCount: 0,
+    flightIn: '',
     flightOut: '',
     isBlock: false,
     depositAmount: 0,
@@ -40,172 +69,123 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
     referrerId: '',
     referrerStatus: 'pending',
     notes: ''
-  });
-  
+  };
+};
+
+const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) => {
+  if (!isOpen) return null;
+  const modalKey = reservationToEdit?.id || `${initialData?.cabinId || 'new'}:${initialData?.startDate || ''}:${initialData?.endDate || ''}`;
+  return (
+    <ReservationModalContent
+      key={modalKey}
+      onClose={onClose}
+      reservationToEdit={reservationToEdit}
+      initialData={initialData}
+    />
+  );
+};
+
+const ReservationModalContent = ({ onClose, reservationToEdit, initialData }) => {
+  const {
+    cabins,
+    prices,
+    seasonConfig,
+    discountConfig,
+    addReservation,
+    updateReservation,
+    reservations,
+    cars,
+    carReservations,
+    addCarReservation,
+    updateCarReservation,
+    deleteCarReservation,
+    referrers,
+    addReferrer
+  } = useStore();
+  const navigate = useNavigate();
+
+  const [carData, setCarData] = useState(() => buildInitialCarData(reservationToEdit, carReservations));
+  const [formData, setFormData] = useState(() => buildInitialFormData(reservationToEdit, initialData, cabins));
   const [error, setError] = useState('');
-  const [totalCost, setTotalCost] = useState(0);
-  const [lastCalculatedCost, setLastCalculatedCost] = useState(0);
+  const [manualTotalCost, setManualTotalCost] = useState(() =>
+    reservationToEdit ? Number(reservationToEdit.totalCost || 0) : null
+  );
+  const [manualCarCost, setManualCarCost] = useState(() => {
+    const initialCar = buildInitialCarData(reservationToEdit, carReservations);
+    return initialCar.hasCar ? Number(initialCar.carTotalCost || 0) : null;
+  });
   const isSubmittingRef = useRef(false);
 
-  useEffect(() => {
-    if (reservationToEdit) {
-      const linked = carReservations.find(cr => cr.linkedCabinReservationId === reservationToEdit.id);
-      const isFullStay = linked ? (linked.startDate === reservationToEdit.startDate && linked.endDate === reservationToEdit.endDate) : true;
-      setCarData({
-        hasCar: !!linked,
-        carId: linked ? linked.carId : '',
-        carTotalCost: linked ? linked.totalCost : 0,
-        carDepositAmount: linked ? linked.depositAmount : 0,
-        linkedCarResId: linked ? linked.id : null,
-        isFullStay: isFullStay,
-        startDate: linked ? linked.startDate : '',
-        endDate: linked ? linked.endDate : '',
-        carPaymentMethod: linked ? linked.paymentMethod || '' : ''
-      });
+  const lastCalculatedCost = useMemo(() => {
+    if (!formData.startDate || !formData.endDate || formData.isBlock) return 0;
+    return calculateReservationCost(
+      formData.startDate,
+      formData.endDate,
+      Number(formData.adults),
+      Number(formData.childrenCount),
+      prices,
+      seasonConfig,
+      discountConfig
+    );
+  }, [
+    formData.startDate,
+    formData.endDate,
+    formData.adults,
+    formData.childrenCount,
+    formData.isBlock,
+    prices,
+    seasonConfig,
+    discountConfig
+  ]);
 
-      setFormData({
-        ...reservationToEdit,
-        flightIn: reservationToEdit.flightIn || '',
-        flightOut: reservationToEdit.flightOut || '',
-        depositAmount: reservationToEdit.depositAmount || 0,
-        paymentMethod: reservationToEdit.paymentMethod || '',
-        clientPhone: reservationToEdit.clientPhone || '',
-        notes: reservationToEdit.notes || ''
-      });
-      setTotalCost(reservationToEdit.totalCost);
-      setLastCalculatedCost(reservationToEdit.totalCost);
-    } else if (initialData) {
-      setCarData({ hasCar: false, carId: '', carTotalCost: 0, carDepositAmount: 0, linkedCarResId: null, isFullStay: true, startDate: '', endDate: '', carPaymentMethod: '' });
-      setFormData({
-        cabinId: initialData.cabinId || cabins[0]?.id || '',
-        clientName: '',
-        startDate: initialData.startDate || '',
-        endDate: initialData.endDate || '',
-        adults: 1,
-        childrenCount: 0,
-        babiesCount: 0,
-        flightIn: '',
-        flightOut: '',
-        isBlock: false,
-        depositAmount: 0,
-        paymentMethod: '',
-        clientPhone: '',
-        notes: ''
-      });
-      setTotalCost(0);
-      setLastCalculatedCost(0);
-    } else {
-      setCarData({ hasCar: false, carId: '', carTotalCost: 0, carDepositAmount: 0, linkedCarResId: null, isFullStay: true, startDate: '', endDate: '', carPaymentMethod: '' });
-      setFormData({
-        cabinId: cabins[0]?.id || '',
-        clientName: '',
-        startDate: '',
-        endDate: '',
-        adults: 1,
-        childrenCount: 0,
-        babiesCount: 0,
-        flightIn: '',
-        flightOut: '',
-        isBlock: false,
-        depositAmount: 0,
-        paymentMethod: '',
-        clientPhone: '',
-        referrerId: '',
-        referrerStatus: 'pending',
-        notes: ''
-      });
-    }
-  }, [reservationToEdit, initialData, cabins, isOpen]);
+  const totalCost = manualTotalCost !== null ? manualTotalCost : lastCalculatedCost;
 
-  useEffect(() => {
-    if (formData.startDate && formData.endDate && !formData.isBlock) {
-      const cost = calculateReservationCost(
-        formData.startDate, 
-        formData.endDate, 
-        Number(formData.adults), 
-        Number(formData.childrenCount),
-        prices,
-        seasonConfig,
-        discountConfig
-      );
-      
-      // Auto-actualizar solo si el usuario no ha puesto un precio manual
-      if (totalCost === lastCalculatedCost || totalCost === 0) {
-        setTotalCost(cost);
-      }
-      setLastCalculatedCost(cost);
-    } else {
-      if (totalCost === lastCalculatedCost) {
-        setTotalCost(0);
-      }
-      setLastCalculatedCost(0);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.startDate, formData.endDate, formData.adults, formData.childrenCount, formData.isBlock, prices, seasonConfig, discountConfig]);
-
-
-
-  useEffect(() => {
+  const suggestedCarCost = useMemo(() => {
     const sDate = carData.isFullStay ? formData.startDate : carData.startDate;
     const eDate = carData.isFullStay ? formData.endDate : carData.endDate;
-    if (carData.hasCar && carData.carId && sDate && eDate) {
-      const s = parseSafeDate(sDate);
-      const e = parseSafeDate(eDate);
-      if (s >= e) return;
-      const d = Math.max(1, Math.ceil(Math.abs(e - s) / (1000 * 60 * 60 * 24)));
-      const c = cars.find(car => car.id === carData.carId);
-      if (c) {
-        const rate = (c.promoThresholdDays > 0 && d >= c.promoThresholdDays) ? c.promoDailyRate : c.dailyRate;
-        const suggested = rate * d;
-        if (carData.carTotalCost === 0) {
-           setCarData(prev => ({ ...prev, carTotalCost: suggested }));
-        }
-      }
-    }
+    if (!carData.hasCar || !carData.carId || !sDate || !eDate) return 0;
+    const s = parseSafeDate(sDate);
+    const e = parseSafeDate(eDate);
+    if (s >= e) return 0;
+    const d = Math.max(1, Math.ceil(Math.abs(e - s) / (1000 * 60 * 60 * 24)));
+    const c = cars.find((car) => car.id === carData.carId);
+    if (!c) return 0;
+    const rate =
+      c.promoThresholdDays > 0 && d >= c.promoThresholdDays && c.promoDailyRate > 0
+        ? c.promoDailyRate
+        : c.dailyRate;
+    return rate * d;
   }, [carData.hasCar, carData.carId, carData.isFullStay, carData.startDate, carData.endDate, formData.startDate, formData.endDate, cars]);
 
-  const checkCabinAvailability = (cabinId) => {
-    if (!formData.startDate || !formData.endDate) return true;
-    
-    const start = parseSafeDate(formData.startDate);
-    const end = parseSafeDate(formData.endDate);
-    
+  const effectiveCarTotalCost = manualCarCost !== null ? manualCarCost : suggestedCarCost;
+
+  const checkCabinAvailability = (cabinId, targetStart = formData.startDate, targetEnd = formData.endDate) => {
+    if (!targetStart || !targetEnd) return true;
+
+    const start = parseSafeDate(targetStart);
+    const end = parseSafeDate(targetEnd);
+
     if (start >= end) return true;
-    
-    return !reservations.some(res => {
-      if (res.status === 'archived') return false;
+
+    return !reservations.some((res) => {
+      if (['archived', 'cancelled', 'rejected'].includes(res.status)) return false;
       if (reservationToEdit && res.id === reservationToEdit.id) return false;
       if (res.cabinId !== cabinId) return false;
 
       const resStart = parseSafeDate(res.startDate);
       const resEnd = parseSafeDate(res.endDate);
-      
-      // Standard overlap check: strictly overlaps (not adjacent)
+
       return start < resEnd && end > resStart;
     });
   };
-
-  useEffect(() => {
-    if (formData.startDate && formData.endDate) {
-      const isCurrentAvailable = checkCabinAvailability(formData.cabinId);
-      if (!isCurrentAvailable) {
-        const firstAvailable = cabins.find(c => checkCabinAvailability(c.id));
-        if (firstAvailable) {
-          setFormData(prev => ({ ...prev, cabinId: firstAvailable.id }));
-        }
-      }
-    }
-  }, [formData.startDate, formData.endDate]); // eslint-disable-next-line react-hooks/exhaustive-deps
 
   const handleCreateReferrer = () => {
     const name = window.prompt('Nombre del nuevo referente o agencia:');
     if (name && name.trim()) {
       const newId = addReferrer({ name: name.trim(), createdAt: new Date().toISOString() });
-      setFormData(prev => ({ ...prev, referrerId: newId }));
+      setFormData((prev) => ({ ...prev, referrerId: newId }));
     }
   };
-
-  if (!isOpen) return null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -302,6 +282,12 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
       status: preservedStatus
     };
 
+    const validation = validateWithSchema(cabinReservationSchema, payload);
+    if (!validation.success) {
+      setError(validation.error);
+      return;
+    }
+
     isSubmittingRef.current = true;
     try {
       if (reservationToEdit) {
@@ -314,7 +300,7 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
               clientPhone: formData.clientPhone,
               startDate: carData.isFullStay ? formData.startDate : carData.startDate,
               endDate: carData.isFullStay ? formData.endDate : carData.endDate,
-              totalCost: carData.carTotalCost,
+              totalCost: effectiveCarTotalCost,
               depositAmount: carData.carDepositAmount,
               paymentMethod: carData.carPaymentMethod,
               status: preservedStatus === 'pending' ? 'pending' : 'confirmed',
@@ -338,7 +324,7 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
             clientPhone: formData.clientPhone,
             startDate: carData.isFullStay ? formData.startDate : carData.startDate,
             endDate: carData.isFullStay ? formData.endDate : carData.endDate,
-            totalCost: carData.carTotalCost,
+            totalCost: effectiveCarTotalCost,
             depositAmount: carData.carDepositAmount,
             paymentMethod: carData.carPaymentMethod,
             status: 'confirmed',
@@ -366,10 +352,17 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
       const updated = { ...prev, [name]: nextVal };
 
       if (name === 'startDate' && nextVal) {
-        // Si la salida está vacía o es anterior/igual a la nueva llegada,
-        // ajustarla al día siguiente para mantener coherencia y mismo mes.
         if (!prev.endDate || prev.endDate <= nextVal) {
           updated.endDate = getNextDayStr(nextVal);
+        }
+      }
+
+      if ((name === 'startDate' || name === 'endDate') && updated.startDate && updated.endDate) {
+        if (!checkCabinAvailability(updated.cabinId, updated.startDate, updated.endDate)) {
+          const firstAvailable = cabins.find((c) => checkCabinAvailability(c.id, updated.startDate, updated.endDate));
+          if (firstAvailable) {
+            updated.cabinId = firstAvailable.id;
+          }
         }
       }
 
@@ -620,7 +613,7 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
                   className="form-input" 
                   style={{ fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--success)' }}
                   value={totalCost} 
-                  onChange={e => setTotalCost(Number(e.target.value))} 
+                  onChange={e => setManualTotalCost(Number(e.target.value))} 
                   required 
                 />
                 
@@ -636,7 +629,7 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
                       {isCustom && (
                         <div style={{ marginTop: '4px', color: 'var(--success)', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span>🏷️ Tarifa manual / descuento activo</span>
-                          <button type="button" onClick={() => setTotalCost(lastCalculatedCost)} className="btn btn-sm btn-secondary" style={{ padding: '2px 8px', fontSize: '0.75rem' }}>
+                          <button type="button" onClick={() => setManualTotalCost(null)} className="btn btn-sm btn-secondary" style={{ padding: '2px 8px', fontSize: '0.75rem' }}>
                             Restaurar precio de lista
                           </button>
                         </div>
@@ -719,7 +712,10 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
                       <select 
                         className="form-input" 
                         value={carData.carId} 
-                        onChange={e => setCarData(prev => ({ ...prev, carId: e.target.value, carTotalCost: 0 }))}
+                        onChange={e => {
+                          setManualCarCost(null);
+                          setCarData(prev => ({ ...prev, carId: e.target.value }));
+                        }}
                         required={carData.hasCar}
                       >
                         <option value="">Seleccione un vehículo...</option>
@@ -797,8 +793,8 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
                         <input 
                           type="number" 
                           className="form-input" 
-                          value={carData.carTotalCost} 
-                          onChange={e => setCarData(prev => ({ ...prev, carTotalCost: Number(e.target.value) }))}
+                          value={effectiveCarTotalCost} 
+                          onChange={e => setManualCarCost(Number(e.target.value))}
                           required={carData.hasCar}
                         />
                       </div>
@@ -810,7 +806,7 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
                               type="checkbox" 
                               onChange={(e) => {
                                 if (e.target.checked) {
-                                  setCarData(prev => ({ ...prev, carDepositAmount: Math.round(carData.carTotalCost * 0.5) }));
+                                  setCarData(prev => ({ ...prev, carDepositAmount: Math.round(effectiveCarTotalCost * 0.5) }));
                                 } else {
                                   setCarData(prev => ({ ...prev, carDepositAmount: 0 }));
                                 }
@@ -825,9 +821,9 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
                           value={carData.carDepositAmount} 
                           onChange={e => setCarData(prev => ({ ...prev, carDepositAmount: Number(e.target.value) }))}
                         />
-                        {carData.carDepositAmount > 0 && carData.carTotalCost > 0 && (
+                        {carData.carDepositAmount > 0 && effectiveCarTotalCost > 0 && (
                           <small style={{ color: 'var(--text-secondary)', display: 'block', marginTop: '0.5rem' }}>
-                            Saldo Pendiente Auto: <strong style={{ color: 'var(--danger)' }}>${(carData.carTotalCost - carData.carDepositAmount).toLocaleString('es-CL')}</strong>
+                            Saldo Pendiente Auto: <strong style={{ color: 'var(--danger)' }}>${(effectiveCarTotalCost - carData.carDepositAmount).toLocaleString('es-CL')}</strong>
                           </small>
                         )}
                       </div>
@@ -864,12 +860,12 @@ const ReservationModal = ({ isOpen, onClose, reservationToEdit, initialData }) =
               {carData.hasCar && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1rem' }}>
                   <span>Total Vehículo:</span>
-                  <strong>${carData.carTotalCost.toLocaleString('es-CL')}</strong>
+                  <strong>${effectiveCarTotalCost.toLocaleString('es-CL')}</strong>
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.2rem', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px dashed var(--border-color)', color: 'var(--success)' }}>
                 <span><strong>Total General:</strong></span>
-                <strong>${(totalCost + (carData.hasCar ? carData.carTotalCost : 0)).toLocaleString('es-CL')}</strong>
+                <strong>${(totalCost + (carData.hasCar ? effectiveCarTotalCost : 0)).toLocaleString('es-CL')}</strong>
               </div>
             </div>
           )}

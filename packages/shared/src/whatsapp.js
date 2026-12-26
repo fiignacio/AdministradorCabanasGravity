@@ -1,3 +1,9 @@
+/**
+ * Normalizes a Chilean or international phone number to WhatsApp E.164 digits without '+'.
+ *
+ * @param {string|null|undefined} phone - Raw phone string.
+ * @returns {string} Digits-only phone number suitable for wa.me links, or empty string.
+ */
 export const formatWhatsAppNumber = (phone) => {
   if (!phone) return '';
   let cleaned = phone.replace(/\D/g, '');
@@ -13,6 +19,13 @@ export const formatWhatsAppNumber = (phone) => {
   return cleaned;
 };
 
+/**
+ * Builds a complete `https://wa.me/...` URL with URI-encoded message text.
+ *
+ * @param {string} phone - Destination phone number.
+ * @param {string} message - Plain text WhatsApp message.
+ * @returns {string} Full wa.me link or empty string when phone is invalid.
+ */
 export const generateWhatsAppLink = (phone, message) => {
   const formattedPhone = formatWhatsAppNumber(phone);
   if (!formattedPhone) return '';
@@ -66,6 +79,15 @@ export const generateCabinMessage = (
   return msg;
 };
 
+/**
+ * Generates a localized WhatsApp message for vehicle rental reservations.
+ *
+ * @param {object} res - Car reservation record.
+ * @param {string} carName - Vehicle display name.
+ * @param {'confirmation' | 'checkin' | 'checkout' | 'payment'} [template='confirmation'] - Template key.
+ * @param {string} [businessName='Cabañas Manuara'] - Official business name.
+ * @returns {string} Formatted WhatsApp message.
+ */
 export const generateCarMessage = (res, carName, template = 'confirmation', businessName = 'Cabañas Manuara') => {
   const deposit = res.depositAmount || 0;
   const total = res.totalCost || 0;
@@ -97,6 +119,15 @@ export const generateCarMessage = (res, carName, template = 'confirmation', busi
   return msg;
 };
 
+/**
+ * Generates a localized WhatsApp message for guided tour bookings.
+ *
+ * @param {object} res - Tour reservation record.
+ * @param {string} tourName - Tour display name.
+ * @param {'confirmation' | 'reminder' | 'payment'} [template='confirmation'] - Template key.
+ * @param {string} [businessName='Cabañas Manuara'] - Official business name.
+ * @returns {string} Formatted WhatsApp message.
+ */
 export const generateTourMessage = (res, tourName, template = 'confirmation', businessName = 'Cabañas Manuara') => {
   const total = res.totalCost || 0;
   const client = res.clientName || 'Estimado/a';
@@ -118,6 +149,14 @@ export const generateTourMessage = (res, tourName, template = 'confirmation', bu
   return msg;
 };
 
+/**
+ * Generates a WhatsApp message sharing a formal stay quotation PDF link.
+ *
+ * @param {string} titular - Primary guest name.
+ * @param {string} [pdfUrl=''] - Signed URL to the quote PDF.
+ * @param {string} [businessName='Cabañas Manuara'] - Official business name.
+ * @returns {string} Formatted WhatsApp message.
+ */
 export const generateQuoteMessage = (titular, pdfUrl = '', businessName = 'Cabañas Manuara') => {
   let msg = `¡Hola ${titular ? '*' + titular + '*' : 'estimado/a'}! 👋\nTe envío la cotización formal de tu estadía en ${businessName}, incluyendo el desglose detallado de huéspedes y extras.\n\n`;
   if (pdfUrl) {
@@ -127,6 +166,14 @@ export const generateQuoteMessage = (titular, pdfUrl = '', businessName = 'Caba�
   return msg;
 };
 
+/**
+ * Generates a WhatsApp message sharing a formal invitation letter PDF link.
+ *
+ * @param {string} titular - Primary guest name.
+ * @param {string} [pdfUrl=''] - Signed URL to the invitation PDF.
+ * @param {string} [businessName='Cabañas Manuara'] - Official business name.
+ * @returns {string} Formatted WhatsApp message.
+ */
 export const generateInvitationMessage = (titular, pdfUrl = '', businessName = 'Cabañas Manuara') => {
   let msg = `¡Hola ${titular ? '*' + titular + '*' : 'estimado/a'}! 👋\nTe envío la Carta de Invitación y el Registro de Pasajeros para tu estadía en ${businessName}.\n\n`;
   if (pdfUrl) {
@@ -136,6 +183,12 @@ export const generateInvitationMessage = (titular, pdfUrl = '', businessName = '
   return msg;
 };
 
+/**
+ * Builds the structured pending pre-reservation summary sent from the public web portal to admin WhatsApp.
+ *
+ * @param {object} params - Pre-reservation summary fields.
+ * @returns {string} Structured WhatsApp request message marked as pending manual approval.
+ */
 export const generatePublicRequestMessage = ({
   clientName,
   clientPhone,
