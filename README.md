@@ -116,3 +116,19 @@ Conecta este repositorio como **dos proyectos independientes**:
 |---|---|---|---|---|
 | **Sitio Web Público** | `apps/web` | `npm run build` | `dist` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` |
 | **Panel Administrador** | `apps/admin` | `npm run build` | `dist` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_PUBLIC_SITE_URL` *(URL del sitio web desplegado)* |
+
+## Sincronización Bidireccional de Calendarios iCal (Expedia, Booking, Airbnb)
+
+El proyecto incluye sincronización bidireccional RFC 5545 (`.ics`) mediante **Supabase Edge Functions** y **pg_cron** sin exponer datos personales (PII):
+
+1. **Base de datos:** Ejecuta [supabase/schema.sql](supabase/schema.sql) en Supabase → SQL Editor (crea `cabin_ical_settings`, `ical_feeds`, columnas OTA en `reservations` y políticas RLS exclusivas de administrador).
+2. **Desplegar Edge Functions (Supabase CLI):**
+   ```bash
+   supabase login
+   supabase link --project-ref <TU_PROJECT_REF>
+   supabase secrets set ICAL_CRON_SECRET="<TU_SECRETO_LARGO_ALEATORIO>"
+   supabase functions deploy ical-export
+   supabase functions deploy ical-sync
+   ```
+3. **Activar sincronización automática cada 15 minutos:** Edita los dos placeholders en [supabase/ical_cron_setup.sql](supabase/ical_cron_setup.sql) (`<PROJECT_REF>` y `<TU_SECRETO_LARGO_ALEATORIO>`) y ejecútalo una vez en el SQL Editor de Supabase.
+4. **Conectar Expedia Partner Central:** En el Panel Administrador → **Sincronización**, copia el enlace `.ics` de cada cabaña (destino *«Para Expedia»*) y pégalo en Expedia; luego pega la URL `.ics` de Expedia en **Importar desde Expedia / OTAs** y pulsa **Sincronizar ahora**.

@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Edit2, Trash2, Upload, Archive, ArchiveRestore, Search, FilterX, FileText, MessageCircle } from 'lucide-react';
+import { ICAL_PROVIDER_LABELS } from '@cabanas/shared';
 import { parseSpreadsheetFile } from '../services/spreadsheetImportService';
 import { mapSpreadsheetRowsToReservations } from '../services/reservationImportService';
 import { useStore } from '../store/useStore';
@@ -227,6 +228,13 @@ const Reservations = () => {
                   <tr key={res.id} style={referrerObj ? { borderLeft: '4px solid #8b5cf6', background: 'rgba(139, 92, 246, 0.03)' } : {}}>
                     <td>
                       <strong>{res.clientName}</strong>
+                      {res.external_source && (
+                        <div style={{ marginTop: '2px' }}>
+                          <span style={{ fontSize: '0.72rem', background: 'rgba(37, 99, 235, 0.12)', border: '1px solid rgba(37, 99, 235, 0.3)', color: '#1d4ed8', padding: '2px 6px', borderRadius: '6px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            🌐 {ICAL_PROVIDER_LABELS[res.external_source] || res.external_source} (iCal)
+                          </span>
+                        </div>
+                      )}
                       {referrerObj && (
                         <div style={{ marginTop: '2px' }}>
                           <span style={{ fontSize: '0.72rem', background: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(139, 92, 246, 0.3)', color: '#7c3aed', padding: '2px 6px', borderRadius: '6px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>

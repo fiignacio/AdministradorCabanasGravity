@@ -10,7 +10,8 @@
     "./defaults": "./src/defaults.js",
     "./dateUtils": "./src/dateUtils.js",
     "./pricing": "./src/pricing.js",
-    "./whatsapp": "./src/whatsapp.js"
+    "./whatsapp": "./src/whatsapp.js",
+    "./ical": "./src/ical.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.106.2",
