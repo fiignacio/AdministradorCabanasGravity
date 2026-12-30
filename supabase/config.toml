@@ -1,0 +1,5 @@
+[functions.ical-export]
+verify_jwt = false
+
+[functions.ical-sync]
+verify_jwt = false

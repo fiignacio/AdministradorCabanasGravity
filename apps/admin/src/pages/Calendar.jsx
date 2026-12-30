@@ -347,7 +347,7 @@ const Calendar = () => {
                                 fontWeight: isReferred ? '700' : '500'
                               }}
                             >
-                              {isReferred ? '🤝 ' : ''}{res.clientName} ({Number(res.adults || 0) + Number(res.childrenCount || 0) + Number(res.babiesCount || 0)} pax)
+                              {isReferred ? '🤝 ' : res.external_source ? '🌐 ' : ''}{res.clientName} ({Number(res.adults || 0) + Number(res.childrenCount || 0) + Number(res.babiesCount || 0)} pax)
                             </span>
                           )}
                           {isStart && isBlock && <span className="reservation-client" style={{ flexShrink: 0, maxWidth: `calc(${nights} * 42px - 16px)`, display: 'inline-block', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'middle', color: '#fff' }}>Bloqueado</span>}

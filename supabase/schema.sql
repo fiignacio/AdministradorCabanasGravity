@@ -146,6 +146,9 @@ CREATE TABLE IF NOT EXISTS public.reservations (
     notes text,
     "referrerId" text,
     "referrerStatus" text DEFAULT 'pending',
+    external_source text,
+    external_uid text,
+    external_feed_id text,
     created_at timestamp with time zone DEFAULT timezone('utc'::text, now())
 );
 ALTER TABLE public.reservations ADD COLUMN IF NOT EXISTS "clientPhone" text;
@@ -154,6 +157,67 @@ ALTER TABLE public.reservations ADD COLUMN IF NOT EXISTS "paymentMethod" text;
 ALTER TABLE public.reservations ADD COLUMN IF NOT EXISTS notes text;
 ALTER TABLE public.reservations ADD COLUMN IF NOT EXISTS "referrerId" text;
 ALTER TABLE public.reservations ADD COLUMN IF NOT EXISTS "referrerStatus" text DEFAULT 'pending';
+ALTER TABLE public.reservations ADD COLUMN IF NOT EXISTS external_source text;
+ALTER TABLE public.reservations ADD COLUMN IF NOT EXISTS external_uid text;
+ALTER TABLE public.reservations ADD COLUMN IF NOT EXISTS external_feed_id text;
+
+-- Configuración privada de exportación iCal por cabaña (tokens nunca expuestos a anon)
+CREATE TABLE IF NOT EXISTS public.cabin_ical_settings (
+    cabin_id text PRIMARY KEY REFERENCES public.cabins(id) ON DELETE CASCADE,
+    export_token text NOT NULL DEFAULT replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
+    updated_at timestamp with time zone NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+-- Feeds iCal externos configurados por cabaña (Expedia, Booking, Airbnb, Vrbo, etc.)
+CREATE TABLE IF NOT EXISTS public.ical_feeds (
+    id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    cabin_id text NOT NULL REFERENCES public.cabins(id) ON DELETE CASCADE,
+    provider text NOT NULL DEFAULT 'expedia' CHECK (provider IN ('expedia', 'booking', 'airbnb', 'vrbo', 'google', 'other')),
+    label text NOT NULL,
+    ical_url text NOT NULL,
+    is_active boolean NOT NULL DEFAULT true,
+    last_synced_at timestamp with time zone,
+    last_sync_status text NOT NULL DEFAULT 'never' CHECK (last_sync_status IN ('never', 'ok', 'error')),
+    last_sync_message text DEFAULT '',
+    last_events_count integer NOT NULL DEFAULT 0,
+    created_at timestamp with time zone NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at timestamp with time zone NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_ical_feeds_cabin_id
+    ON public.ical_feeds (cabin_id);
+
+CREATE INDEX IF NOT EXISTS idx_ical_feeds_active
+    ON public.ical_feeds (cabin_id)
+    WHERE is_active = true;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reservations_external_feed_uid
+    ON public.reservations (external_feed_id, external_uid)
+    WHERE external_feed_id IS NOT NULL AND external_uid IS NOT NULL;
+
+-- Garantizar token privado de exportación iCal para cada cabaña existente y futura
+CREATE OR REPLACE FUNCTION public.ensure_cabin_ical_settings()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    INSERT INTO public.cabin_ical_settings (cabin_id)
+    VALUES (NEW.id)
+    ON CONFLICT (cabin_id) DO NOTHING;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_ensure_cabin_ical_settings ON public.cabins;
+CREATE TRIGGER trg_ensure_cabin_ical_settings
+    AFTER INSERT ON public.cabins
+    FOR EACH ROW EXECUTE FUNCTION public.ensure_cabin_ical_settings();
+
+INSERT INTO public.cabin_ical_settings (cabin_id)
+SELECT id FROM public.cabins
+ON CONFLICT (cabin_id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS public.admin_notifications (
     id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -181,6 +245,9 @@ AS $$
 BEGIN
     IF NEW."referrerId" IS NOT NULL AND trim(NEW."referrerId") = '' THEN
         NEW."referrerId" := NULL;
+    END IF;
+    IF NEW.external_feed_id IS NOT NULL AND trim(NEW.external_feed_id) = '' THEN
+        NEW.external_feed_id := NULL;
     END IF;
     RETURN NEW;
 END;
@@ -219,6 +286,12 @@ BEGIN
         ALTER TABLE public.reservations
             ADD CONSTRAINT fk_reservations_referrer
             FOREIGN KEY ("referrerId") REFERENCES public.referrers(id) ON DELETE SET NULL NOT VALID;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_reservations_ical_feed') THEN
+        ALTER TABLE public.reservations
+            ADD CONSTRAINT fk_reservations_ical_feed
+            FOREIGN KEY (external_feed_id) REFERENCES public.ical_feeds(id) ON DELETE SET NULL NOT VALID;
     END IF;
 END $$;
 
@@ -588,6 +661,8 @@ ALTER TABLE public.availability_slots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reservations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.referrers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cabin_ical_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ical_feeds ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Permitir todo acceso cabañas" ON public.cabins;
 DROP POLICY IF EXISTS "Permitir todo acceso anónimo cabañas" ON public.cabins;
@@ -616,6 +691,12 @@ CREATE POLICY "admin_all_referrers" ON public.referrers FOR ALL TO authenticated
 
 DROP POLICY IF EXISTS "admin_all_notifications" ON public.admin_notifications;
 CREATE POLICY "admin_all_notifications" ON public.admin_notifications FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_all_cabin_ical_settings" ON public.cabin_ical_settings;
+CREATE POLICY "admin_all_cabin_ical_settings" ON public.cabin_ical_settings FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_all_ical_feeds" ON public.ical_feeds;
+CREATE POLICY "admin_all_ical_feeds" ON public.ical_feeds FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
 
 -- ============================================================================
 -- 6. STORAGE PRIVADO PARA DOCUMENTOS (COTIZACIONES Y CARTAS DE INVITACIÓN)
@@ -651,7 +732,9 @@ DECLARE
         'availability_slots',
         'reservations',
         'referrers',
-        'admin_notifications'
+        'admin_notifications',
+        'cabin_ical_settings',
+        'ical_feeds'
     ];
 BEGIN
     FOREACH t IN ARRAY tables LOOP

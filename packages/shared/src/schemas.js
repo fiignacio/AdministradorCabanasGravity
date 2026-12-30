@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateIcalUrl } from './ical.js';
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -64,6 +65,32 @@ export const cabinReservationSchema = z
     message: 'La fecha de salida debe ser posterior a la de entrada.',
     path: ['endDate']
   });
+
+/**
+ * Validates external iCal feed registration payloads in Admin SyncManager.
+ */
+export const icalFeedInputSchema = z.object({
+  cabinId: z.string().trim().min(1, 'Debes seleccionar una cabaña.'),
+  provider: z.enum(['expedia', 'booking', 'airbnb', 'vrbo', 'google', 'other']),
+  label: z
+    .string()
+    .trim()
+    .min(2, 'Ingresa un nombre descriptivo para el calendario.')
+    .max(80, 'El nombre del calendario es demasiado largo.'),
+  icalUrl: z
+    .string()
+    .trim()
+    .max(2048, 'La URL iCal excede el largo máximo permitido.')
+    .superRefine((val, ctx) => {
+      const check = validateIcalUrl(val);
+      if (!check.valid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: check.error
+        });
+      }
+    })
+});
 
 /**
  * Validates a payload against a Zod schema and returns the first Spanish error message on failure.
